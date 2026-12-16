@@ -1,0 +1,32 @@
+{
+  "name": "express-library",
+  "version": "1.0.0",
+  "description": "RESTful API for a home library",
+  "main": "src/server.js",
+  "scripts": {
+    "start": "node src/server.js",
+    "dev": "node --watch src/server.js",
+    "clean": "node scripts/clean.js",
+    "lint": "eslint .",
+    "lint:fix": "eslint . --fix",
+    "test": "node --test test/",
+    "test:coverage": "node --test --experimental-test-coverage --test-coverage-include=src/** test/",
+    "check": "npm run lint && npm run test",
+    "assemble": "node scripts/assemble.js",
+    "build": "npm run clean && npm run check && npm run assemble"
+  },
+  "keywords": [],
+  "type": "commonjs",
+  "dependencies": {
+    "express": "^5.3.0",
+    "mongoose": "^9.13.6"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "eslint": "^10.17.0",
+    "globals": "^17.15.0"
+  }
+}
