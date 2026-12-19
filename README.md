@@ -16,9 +16,10 @@ npm run dev      # restart on file changes
 |-------------------------|-------------------|--------------------------------------------------|
 | `npm run clean`         | `clean`           | Deletes `build/` and `coverage/`                 |
 | `npm run lint`          | static analysis   | ESLint (`lint:fix` auto-fixes)                   |
+| `npm run typecheck`     | `compileJava`     | Type-checks JSDoc types (TypeScript, no emit)    |
 | `npm test`              | `test`            | Runs all tests                                   |
 | `npm run test:coverage` | `jacocoTestReport`| Tests with a coverage table                      |
-| `npm run check`         | `check`           | lint + test                                      |
+| `npm run check`         | `check`           | lint + typecheck + test                          |
 | `npm run assemble`      | `assemble`        | Copies runtime files into `build/`               |
 | `npm run build`         | `build`           | clean → check → assemble                         |
 
@@ -26,24 +27,32 @@ Deploy the artifact with `cd build && npm ci --omit=dev && npm start`.
 
 ## Books — `/api/v1/books`
 
-| Method | Path   | Description                                   | Success |
-|--------|--------|-----------------------------------------------|---------|
-| GET    | `/`    | List all books                                | 200     |
-| GET    | `/name/:name` | Get one book by name (case-insensitive) | 200     |
-| POST   | `/`    | Create a book                                 | 201     |
-| PUT    | `/:id` | Replace a book (full payload required)        | 200     |
-| PATCH  | `/:id` | Update some fields                            | 200     |
-| DELETE | `/name/:name` | Delete a book by name (case-insensitive) | 204   |
+| Method | Path   | Description                                                        | Success |
+|--------|--------|--------------------------------------------------------------------|---------|
+| GET    | `/`    | List books; optional filters `?name=`, `?author=`, `?genre=`, `?isRead=`, `?isInLibrary=` | 200 |
+| POST   | `/`    | Create a book                                                      | 201     |
+| PUT    | `/:id` | Replace a book (full payload; omitted flags become `false`, omitted optional fields are removed) | 200 |
+| PATCH  | `/:id` | Update some fields                                                 | 200     |
+| DELETE | `/:id` | Delete one book                                                    | 204     |
+| DELETE | `/?name=` | Delete **all** matching books; `name` required, other filters narrow it | 204 |
+
+Text filters (`name`, `author`, `genre`) compare case-insensitively, ignoring surrounding spaces;
+`isRead` / `isInLibrary` take `true` or `false`. Filters combine with AND
+(`?isRead=false&isInLibrary=true` — unread books on the shelf). They return every match (an empty list if none).
+Books without an author never match an `author` filter.
+`DELETE ?name=…` removes exactly the books `GET` with the same query lists.
 
 ### Book fields
 
 | Field            | Type    | Rules                                               |
 |------------------|---------|-----------------------------------------------------|
 | `name`           | string  | required, 1–255 chars                               |
-| `author`         | string  | required, 1–255 chars                               |
+| `author`         | string  | optional, 1–255 chars                               |
 | `genre`          | string  | required, 1–255 chars                               |
 | `targetAudience` | string  | required: `adult` \| `youngAdult` \| `child`        |
-| `recommendedAge` | integer | 0–18; **required** for `child`, forbidden otherwise |
+| `recommendedAge` | integer | optional, 0–18; allowed only for `child` books      |
+| `isInLibrary`    | boolean | always present; `false` if not sent                 |
+| `isRead`         | boolean | always present; `false` if not sent                 |
 
 Errors use `{ "error": { "message": "...", "details": ["..."] } }`.
 With PATCH, changing `targetAudience` away from `child` drops `recommendedAge` automatically.
@@ -72,3 +81,23 @@ src/
 Each layer depends only on the one below it, through constructor injection.
 To add a database, implement `BookRepository` (e.g. `MongoBookRepository`)
 and pass it in `container.js` — services, controllers and routes stay unchanged.
+
+## Templates to add
+
+All fields:
+{
+"name": "Matilda",
+"author": "Roald Dahl",
+"genre": "Fantasy",
+"targetAudience": "child",
+"recommendedAge": 8,
+"isInLibrary": true,
+"isRead": false
+}
+
+Required fields only:
+{
+"name": "Dune",
+"genre": "Science fiction",
+"targetAudience": "adult"
+}

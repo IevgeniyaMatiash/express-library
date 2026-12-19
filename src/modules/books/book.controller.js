@@ -2,43 +2,87 @@
 
 const { toBookResponse } = require('./book.mapper');
 
+/** @typedef {import('./book.service')} BookService */
+/** @typedef {import('express').Response} Response */
+
 /**
  * HTTP layer only: translates requests into service calls and results into
  * responses. Express 5 forwards rejected promises to the error handler.
+ *
+ * Handlers are arrow-function fields so they keep `this` when passed to the router.
  */
 class BookController {
-  /** @param {{ bookService: import('./book.service') }} deps */
+  /** @type {BookService} */
+  #bookService;
+
+  /** @param {{ bookService: BookService }} deps */
   constructor({ bookService }) {
-    this.bookService = bookService;
+    this.#bookService = bookService;
   }
 
+  /**
+   * GET /books[?name=&author=&genre=&isRead=&isInLibrary=] — lists books, optionally filtered.
+   * @param {import('express').Request} req
+   * @param {Response} res
+   * @returns {Promise<void>}
+   */
   getAll = async (req, res) => {
-    const books = await this.bookService.getAll();
+    const books = await this.#bookService.getAll(req.query);
     res.json(books.map(toBookResponse));
   };
 
-  getByName = async (req, res) => {
-    const book = await this.bookService.getByName(req.params.name);
-    res.json(toBookResponse(book));
-  };
-
+  /**
+   * POST /books — creates a book.
+   * @param {import('express').Request} req
+   * @param {Response} res
+   * @returns {Promise<void>}
+   */
   create = async (req, res) => {
-    const book = await this.bookService.create(req.body);
-    res.status(201).location(`${req.baseUrl}/name/${encodeURIComponent(book.name)}`).json(toBookResponse(book));
+    const book = await this.#bookService.create(req.body);
+    res.status(201).location(`${req.baseUrl}?name=${encodeURIComponent(book.name)}`).json(toBookResponse(book));
   };
 
+  /**
+   * PUT /books/:id — replaces a book.
+   * @param {import('express').Request<{ id: string }>} req
+   * @param {Response} res
+   * @returns {Promise<void>}
+   */
   replace = async (req, res) => {
-    const book = await this.bookService.replace(req.params.id, req.body);
+    const book = await this.#bookService.replace(req.params.id, req.body);
     res.json(toBookResponse(book));
   };
 
+  /**
+   * PATCH /books/:id — partially updates a book.
+   * @param {import('express').Request<{ id: string }>} req
+   * @param {Response} res
+   * @returns {Promise<void>}
+   */
   update = async (req, res) => {
-    const book = await this.bookService.update(req.params.id, req.body);
+    const book = await this.#bookService.update(req.params.id, req.body);
     res.json(toBookResponse(book));
   };
 
+  /**
+   * DELETE /books/:id — deletes one book.
+   * @param {import('express').Request<{ id: string }>} req
+   * @param {Response} res
+   * @returns {Promise<void>}
+   */
+  deleteById = async (req, res) => {
+    await this.#bookService.deleteById(req.params.id);
+    res.status(204).end();
+  };
+
+  /**
+   * DELETE /books?name=[&other filters] — deletes every matching book.
+   * @param {import('express').Request} req
+   * @param {Response} res
+   * @returns {Promise<void>}
+   */
   deleteByName = async (req, res) => {
-    await this.bookService.deleteByName(req.params.name);
+    await this.#bookService.deleteByName(req.query);
     res.status(204).end();
   };
 }

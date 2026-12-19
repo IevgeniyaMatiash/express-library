@@ -1,7 +1,7 @@
 'use strict';
 
-module.exports = {
-  AppError: require('./AppError'),
-  NotFoundError: require('./NotFoundError'),
-  ValidationError: require('./ValidationError'),
-};
+const AppError = require('./AppError');
+const NotFoundError = require('./NotFoundError');
+const ValidationError = require('./ValidationError');
+
+module.exports = { AppError, NotFoundError, ValidationError };

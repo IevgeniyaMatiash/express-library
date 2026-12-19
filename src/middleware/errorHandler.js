@@ -2,7 +2,10 @@
 
 const { AppError } = require('../errors');
 
-// Express recognises error handlers by their 4-argument signature.
+/**
+ * Central error handler. Express recognises error handlers by their 4-argument signature.
+ * @type {import('express').ErrorRequestHandler}
+ */
 // eslint-disable-next-line no-unused-vars
 function errorHandler(err, req, res, next) {
   if (err instanceof AppError) {
