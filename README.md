@@ -97,7 +97,7 @@ All fields:
 
 Required fields only:
 {
-"name": "Dune",
-"genre": "Science fiction",
+"name": "Bibliya",
+"genre": "Fiction",
 "targetAudience": "adult"
 }
