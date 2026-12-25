@@ -1,7 +1,5 @@
-'use strict';
-
-/** @typedef {import('./book.types').Book} Book */
-/** @typedef {import('./book.types').BookResponse} BookResponse */
+/** @typedef {import('./book.types.js').Book} Book */
+/** @typedef {import('./book.types.js').BookResponse} BookResponse */
 
 /**
  * Maps a stored book to its public API representation, so storage details
@@ -25,4 +23,4 @@ function toBookResponse(book) {
   };
 }
 
-module.exports = { toBookResponse };
+export { toBookResponse };

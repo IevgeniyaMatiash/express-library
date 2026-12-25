@@ -1,16 +1,14 @@
-'use strict';
-
-const {
+import {
   BookService, BookController, InMemoryBookRepository,
-} = require('./modules/books');
+} from './modules/books/index.js';
 
-/** @typedef {import('./modules/books/repositories/BookRepository')} BookRepository */
+/** @typedef {import('./modules/books/repositories/BookRepository.js').default} BookRepository */
 
 /**
  * @typedef {object} Container
  * @property {BookRepository} bookRepository
- * @property {import('./modules/books/book.service')} bookService
- * @property {import('./modules/books/book.controller')} bookController
+ * @property {import('./modules/books/book.service.js').default} bookService
+ * @property {import('./modules/books/book.controller.js').default} bookController
  */
 
 /**
@@ -27,4 +25,4 @@ function createContainer({ bookRepository = new InMemoryBookRepository() } = {})
   return { bookRepository, bookService, bookController };
 }
 
-module.exports = createContainer;
+export default createContainer;

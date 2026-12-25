@@ -1,8 +1,6 @@
-'use strict';
-
-/** @typedef {import('../book.types').Book} Book */
-/** @typedef {import('../book.types').BookData} BookData */
-/** @typedef {import('../book.types').BookFilter} BookFilter */
+/** @typedef {import('../book.types.js').Book} Book */
+/** @typedef {import('../book.types.js').BookData} BookData */
+/** @typedef {import('../book.types.js').BookFilter} BookFilter */
 
 /**
  * Persistence contract for books. Concrete implementations (in-memory,
@@ -12,6 +10,16 @@
  * @abstract
  */
 class BookRepository {
+  /**
+   * Whether the string has the format of the ids this storage generates.
+   * @param {string} id
+   * @returns {boolean}
+   */
+  // eslint-disable-next-line no-unused-vars
+  isValidId(id) {
+    throw new Error('Not implemented');
+  }
+
   /**
    * Returns all books, optionally filtered.
    * @param {BookFilter} [filter]
@@ -72,4 +80,4 @@ class BookRepository {
   }
 }
 
-module.exports = BookRepository;
+export default BookRepository;

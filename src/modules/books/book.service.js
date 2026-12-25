@@ -1,11 +1,9 @@
-'use strict';
+import { NotFoundError, ValidationError } from '../../errors/index.js';
+import BookBuilder from './book.builder.js';
+import { validateBookFilter, validateRequiredNameFilter } from './book.validator.js';
 
-const { NotFoundError } = require('../../errors');
-const BookBuilder = require('./book.builder');
-const { validateBookFilter, validateRequiredNameFilter } = require('./book.validator');
-
-/** @typedef {import('./book.types').Book} Book */
-/** @typedef {import('./repositories/BookRepository')} BookRepository */
+/** @typedef {import('./book.types.js').Book} Book */
+/** @typedef {import('./repositories/BookRepository.js').default} BookRepository */
 
 /**
  * Business logic for books. Storage-agnostic: works with any BookRepository.
@@ -24,10 +22,25 @@ class BookService {
    * ?isRead=, ?isInLibrary= (true/false), all combinable; returns every match.
    * @param {Record<string, unknown>} [query] - raw query string parameters
    * @returns {Promise<Book[]>}
-   * @throws {import('../../errors/ValidationError')}
+   * @throws {ValidationError}
    */
   async getAll(query) {
     return this.#bookRepository.findAll(validateBookFilter(query));
+  }
+
+  /**
+   * @param {string} id
+   * @returns {Promise<Book>}
+   * @throws {ValidationError} if the id format is invalid
+   * @throws {NotFoundError}
+   */
+  async getById(id) {
+    this.#assertValidId(id);
+    const book = await this.#bookRepository.findById(id);
+    if (!book) {
+      throw new NotFoundError(`Book with id "${id}" not found`);
+    }
+    return book;
   }
 
   /**
@@ -44,10 +57,11 @@ class BookService {
    * @param {string} id
    * @param {unknown} payload - raw request body
    * @returns {Promise<Book>}
+   * @throws {ValidationError}
    * @throws {NotFoundError}
    */
   async replace(id, payload) {
-    await this.#getExistingById(id);
+    await this.getById(id);
     const data = new BookBuilder().apply(payload).build();
     return this.#replaceExisting(id, data);
   }
@@ -57,10 +71,11 @@ class BookService {
    * @param {string} id
    * @param {unknown} patch - raw request body
    * @returns {Promise<Book>}
+   * @throws {ValidationError}
    * @throws {NotFoundError}
    */
   async update(id, patch) {
-    const existing = await this.#getExistingById(id);
+    const existing = await this.getById(id);
     const data = BookBuilder.from(existing).apply(patch).build();
     return this.#replaceExisting(id, data);
   }
@@ -69,9 +84,11 @@ class BookService {
    * Deletes a single book by id.
    * @param {string} id
    * @returns {Promise<void>}
+   * @throws {ValidationError}
    * @throws {NotFoundError}
    */
   async deleteById(id) {
+    this.#assertValidId(id);
     const deleted = await this.#bookRepository.delete(id);
     if (!deleted) {
       throw new NotFoundError(`Book with id "${id}" not found`);
@@ -84,7 +101,7 @@ class BookService {
    * returns. The name parameter is mandatory.
    * @param {Record<string, unknown>} [query] - raw query string parameters
    * @returns {Promise<number>} how many books were deleted
-   * @throws {import('../../errors/ValidationError')} if "name" is missing or invalid
+   * @throws {ValidationError} if "name" is missing or invalid
    * @throws {NotFoundError} if no book matches
    */
   async deleteByName(query) {
@@ -97,22 +114,18 @@ class BookService {
   }
 
   /**
-   * Internal existence check for update/replace, which still address books by id.
    * @param {string} id
-   * @returns {Promise<Book>}
-   * @throws {NotFoundError}
+   * @throws {ValidationError} if the storage could never have issued this id
    */
-  async #getExistingById(id) {
-    const book = await this.#bookRepository.findById(id);
-    if (!book) {
-      throw new NotFoundError(`Book with id "${id}" not found`);
+  #assertValidId(id) {
+    if (!this.#bookRepository.isValidId(id)) {
+      throw new ValidationError(['"id" has an invalid format']);
     }
-    return book;
   }
 
   /**
    * @param {string} id
-   * @param {import('./book.types').BookData} data
+   * @param {import('./book.types.js').BookData} data
    * @returns {Promise<Book>}
    * @throws {NotFoundError} if the book was removed in the meantime
    */
@@ -125,4 +138,4 @@ class BookService {
   }
 }
 
-module.exports = BookService;
+export default BookService;

@@ -1,8 +1,6 @@
-'use strict';
+import { Router } from 'express';
 
-const { Router } = require('express');
-
-/** @typedef {import('./book.controller')} BookController */
+/** @typedef {import('./book.controller.js').default} BookController */
 
 /**
  * @param {BookController} bookController
@@ -17,6 +15,7 @@ function createBookRouter(bookController) {
     .delete(bookController.deleteByName);
 
   router.route('/:id')
+    .get(bookController.getById)
     .put(bookController.replace)
     .patch(bookController.update)
     .delete(bookController.deleteById);
@@ -24,4 +23,4 @@ function createBookRouter(bookController) {
   return router;
 }
 
-module.exports = createBookRouter;
+export default createBookRouter;

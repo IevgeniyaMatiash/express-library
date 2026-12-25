@@ -1,6 +1,4 @@
-'use strict';
-
-const AppError = require('./AppError');
+import AppError from './AppError.js';
 
 class NotFoundError extends AppError {
   /** @param {string} [message] */
@@ -9,4 +7,4 @@ class NotFoundError extends AppError {
   }
 }
 
-module.exports = NotFoundError;
+export default NotFoundError;

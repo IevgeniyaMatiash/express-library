@@ -1,6 +1,4 @@
-'use strict';
-
-const AppError = require('./AppError');
+import AppError from './AppError.js';
 
 class ValidationError extends AppError {
   /**
@@ -11,4 +9,4 @@ class ValidationError extends AppError {
   }
 }
 
-module.exports = ValidationError;
+export default ValidationError;

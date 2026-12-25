@@ -1,6 +1,4 @@
-'use strict';
-
-const { NotFoundError } = require('../errors');
+import { NotFoundError } from '../errors/index.js';
 
 /**
  * @param {import('express').Request} req
@@ -12,4 +10,4 @@ function notFoundHandler(req, _res, next) {
   next(new NotFoundError(`Route ${req.method} ${req.originalUrl} not found`));
 }
 
-module.exports = notFoundHandler;
+export default notFoundHandler;

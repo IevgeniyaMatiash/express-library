@@ -1,15 +1,13 @@
-'use strict';
-
-const express = require('express');
-const config = require('./config');
-const { createBookRouter } = require('./modules/books');
-const notFoundHandler = require('./middleware/notFoundHandler');
-const errorHandler = require('./middleware/errorHandler');
+import express from 'express';
+import config from './config/index.js';
+import { createBookRouter } from './modules/books/index.js';
+import notFoundHandler from './middleware/notFoundHandler.js';
+import errorHandler from './middleware/errorHandler.js';
 
 /**
  * Builds the Express app from injected dependencies (no side effects, easy to test).
  *
- * @param {Pick<import('./container').Container, 'bookController'>} deps
+ * @param {Pick<import('./container.js').Container, 'bookController'>} deps
  * @returns {import('express').Express}
  */
 function createApp({ bookController }) {
@@ -28,4 +26,4 @@ function createApp({ bookController }) {
   return app;
 }
 
-module.exports = createApp;
+export default createApp;

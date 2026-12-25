@@ -10,20 +10,20 @@
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",
     "typecheck": "tsc -p jsconfig.json",
-    "test": "node --test test/",
-    "test:coverage": "node --test --experimental-test-coverage --test-coverage-include=src/** test/",
+    "test": "node --test",
+    "test:coverage": "node --test --experimental-test-coverage --test-coverage-include=src/**",
     "check": "npm run lint && npm run typecheck && npm run test",
     "assemble": "node scripts/assemble.js",
     "build": "npm run clean && npm run check && npm run assemble"
   },
   "keywords": [],
-  "type": "commonjs",
+  "type": "module",
   "dependencies": {
     "express": "^5.3.0",
     "mongoose": "^9.13.6"
   },
   "engines": {
-    "node": ">=20"
+    "node": ">=26"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

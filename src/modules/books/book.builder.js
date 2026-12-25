@@ -1,11 +1,9 @@
-'use strict';
+import { TargetAudience } from '../../constants/targetAudience.js';
+import { ValidationError } from '../../errors/index.js';
+import { validateBook, isPlainObject } from './book.validator.js';
 
-const { TargetAudience } = require('../../constants/targetAudience');
-const { ValidationError } = require('../../errors');
-const { validateBook, isPlainObject } = require('./book.validator');
-
-/** @typedef {import('./book.types').Book} Book */
-/** @typedef {import('./book.types').BookData} BookData */
+/** @typedef {import('./book.types.js').Book} Book */
+/** @typedef {import('./book.types.js').BookData} BookData */
 
 /** @type {ReadonlyArray<keyof BookData>} */
 const BOOK_FIELDS = Object.freeze([
@@ -148,4 +146,4 @@ class BookBuilder {
   }
 }
 
-module.exports = BookBuilder;
+export default BookBuilder;

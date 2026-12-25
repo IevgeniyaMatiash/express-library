@@ -1,10 +1,8 @@
-'use strict';
-
 // Equivalent of `gradle clean`: removes all generated output.
-const fs = require('node:fs');
-const path = require('node:path');
+import fs from 'node:fs';
+import path from 'node:path';
 
-const ROOT = path.resolve(__dirname, '..');
+const ROOT = path.resolve(import.meta.dirname, '..');
 const OUTPUT_DIRS = ['build', 'coverage'];
 
 for (const dir of OUTPUT_DIRS) {

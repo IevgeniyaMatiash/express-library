@@ -1,14 +1,12 @@
-'use strict';
+import { TargetAudience, TARGET_AUDIENCES, isTargetAudience } from '../../constants/targetAudience.js';
+import { ValidationError } from '../../errors/index.js';
 
-const { TargetAudience, TARGET_AUDIENCES, isTargetAudience } = require('../../constants/targetAudience');
-const { ValidationError } = require('../../errors');
+/** @typedef {import('./book.types.js').BookData} BookData */
+/** @typedef {import('./book.types.js').BookFilter} BookFilter */
 
-/** @typedef {import('./book.types').BookData} BookData */
-/** @typedef {import('./book.types').BookFilter} BookFilter */
-
-const REQUIRED_STRING_FIELDS = /** @type {const} */ (['name', 'genre']);
-const OPTIONAL_STRING_FIELDS = /** @type {const} */ (['author']);
-const BOOLEAN_FIELDS = /** @type {const} */ (['isInLibrary', 'isRead']);
+const REQUIRED_STRING_FIELDS = (['name', 'genre']);
+const OPTIONAL_STRING_FIELDS = (['author']);
+const BOOLEAN_FIELDS = (['isInLibrary', 'isRead']);
 const ALLOWED_FIELDS = Object.freeze([
   ...REQUIRED_STRING_FIELDS, ...OPTIONAL_STRING_FIELDS, ...BOOLEAN_FIELDS, 'targetAudience', 'recommendedAge',
 ]);
@@ -215,6 +213,6 @@ function validateRequiredNameFilter(query = {}) {
   return /** @type {BookFilter & { name: string }} */ (validateBookFilter(query));
 }
 
-module.exports = {
+export {
   validateBook, validateBookFilter, validateRequiredNameFilter, isPlainObject,
 };

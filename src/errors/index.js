@@ -1,7 +1,5 @@
-'use strict';
+import AppError from './AppError.js';
+import NotFoundError from './NotFoundError.js';
+import ValidationError from './ValidationError.js';
 
-const AppError = require('./AppError');
-const NotFoundError = require('./NotFoundError');
-const ValidationError = require('./ValidationError');
-
-module.exports = { AppError, NotFoundError, ValidationError };
+export { AppError, NotFoundError, ValidationError };

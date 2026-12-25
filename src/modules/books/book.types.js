@@ -1,11 +1,9 @@
-'use strict';
-
 /**
  * Shared type declarations for the books module (JSDoc only, no runtime code).
- * Reference them as: import('./book.types').Book
+ * Reference them as: import('./book.types.js').Book
  */
 
-/** @typedef {import('../../constants/targetAudience').TargetAudienceValue} TargetAudienceValue */
+/** @typedef {import('../../constants/targetAudience.js').TargetAudienceValue} TargetAudienceValue */
 
 /**
  * Book fields a client can set.
@@ -50,4 +48,4 @@
  * @property {Date} updatedAt
  */
 
-module.exports = {};
+export {};

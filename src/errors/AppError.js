@@ -1,5 +1,3 @@
-'use strict';
-
 /**
  * Base class for expected (operational) errors that map to an HTTP status.
  */
@@ -19,4 +17,4 @@ class AppError extends Error {
   }
 }
 
-module.exports = AppError;
+export default AppError;

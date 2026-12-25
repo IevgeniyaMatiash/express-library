@@ -1,5 +1,3 @@
-'use strict';
-
 /** @typedef {'adult' | 'youngAdult' | 'child'} TargetAudienceValue */
 
 const TargetAudience = Object.freeze({
@@ -19,4 +17,4 @@ function isTargetAudience(value) {
   return TARGET_AUDIENCES.includes(/** @type {TargetAudienceValue} */ (value));
 }
 
-module.exports = { TargetAudience, TARGET_AUDIENCES, isTargetAudience };
+export { TargetAudience, TARGET_AUDIENCES, isTargetAudience };

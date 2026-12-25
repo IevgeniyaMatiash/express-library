@@ -1,11 +1,11 @@
-'use strict';
+import { randomUUID } from 'node:crypto';
+import BookRepository from './BookRepository.js';
 
-const { randomUUID } = require('node:crypto');
-const BookRepository = require('./BookRepository');
+/** @typedef {import('../book.types.js').Book} Book */
+/** @typedef {import('../book.types.js').BookData} BookData */
+/** @typedef {import('../book.types.js').BookFilter} BookFilter */
 
-/** @typedef {import('../book.types').Book} Book */
-/** @typedef {import('../book.types').BookData} BookData */
-/** @typedef {import('../book.types').BookFilter} BookFilter */
+const UUID_PATTERN = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
 /**
  * @param {string} value
@@ -44,6 +44,11 @@ const matchesFilter = (filter) => {
 class InMemoryBookRepository extends BookRepository {
   /** @type {Map<string, Book>} */
   #books = new Map();
+
+  /** @override @param {string} id @returns {boolean} */
+  isValidId(id) {
+    return UUID_PATTERN.test(id);
+  }
 
   /** @override @param {BookFilter} [filter] @returns {Promise<Book[]>} */
   async findAll(filter = {}) {
@@ -94,4 +99,4 @@ class InMemoryBookRepository extends BookRepository {
   }
 }
 
-module.exports = InMemoryBookRepository;
+export default InMemoryBookRepository;

@@ -1,8 +1,6 @@
-'use strict';
+import { toBookResponse } from './book.mapper.js';
 
-const { toBookResponse } = require('./book.mapper');
-
-/** @typedef {import('./book.service')} BookService */
+/** @typedef {import('./book.service.js').default} BookService */
 /** @typedef {import('express').Response} Response */
 
 /**
@@ -32,6 +30,17 @@ class BookController {
   };
 
   /**
+   * GET /books/:id — returns one book.
+   * @param {import('express').Request<{ id: string }>} req
+   * @param {Response} res
+   * @returns {Promise<void>}
+   */
+  getById = async (req, res) => {
+    const book = await this.#bookService.getById(req.params.id);
+    res.json(toBookResponse(book));
+  };
+
+  /**
    * POST /books — creates a book.
    * @param {import('express').Request} req
    * @param {Response} res
@@ -39,7 +48,7 @@ class BookController {
    */
   create = async (req, res) => {
     const book = await this.#bookService.create(req.body);
-    res.status(201).location(`${req.baseUrl}?name=${encodeURIComponent(book.name)}`).json(toBookResponse(book));
+    res.status(201).location(`${req.baseUrl}/${book.id}`).json(toBookResponse(book));
   };
 
   /**
@@ -87,4 +96,4 @@ class BookController {
   };
 }
 
-module.exports = BookController;
+export default BookController;

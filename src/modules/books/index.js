@@ -1,13 +1,11 @@
-'use strict';
+import BookBuilder from './book.builder.js';
+import BookService from './book.service.js';
+import BookController from './book.controller.js';
+import createBookRouter from './book.routes.js';
+import BookRepository from './repositories/BookRepository.js';
+import InMemoryBookRepository from './repositories/InMemoryBookRepository.js';
 
-const BookBuilder = require('./book.builder');
-const BookService = require('./book.service');
-const BookController = require('./book.controller');
-const createBookRouter = require('./book.routes');
-const BookRepository = require('./repositories/BookRepository');
-const InMemoryBookRepository = require('./repositories/InMemoryBookRepository');
-
-module.exports = {
+export {
   BookBuilder,
   BookService,
   BookController,

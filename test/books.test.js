@@ -1,10 +1,8 @@
-'use strict';
-
-const { describe, it, after, beforeEach } = require('node:test');
-const assert = require('node:assert/strict');
-const createApp = require('../src/app');
-const createContainer = require('../src/container');
-const { BookBuilder } = require('../src/modules/books');
+import { describe, it, after, beforeEach } from 'node:test';
+import assert from 'node:assert/strict';
+import createApp from '../src/app.js';
+import createContainer from '../src/container.js';
+import { BookBuilder } from '../src/modules/books/index.js';
 
 const adultBook = new BookBuilder()
   .withName('Dune').withAuthor('Frank Herbert').withGenre('Science fiction')
@@ -14,6 +12,9 @@ const childBook = new BookBuilder()
   .withName('The Gruffalo').withAuthor('Julia Donaldson').withGenre('Picture book')
   .forChildren(3)
   .build();
+
+/** Well-formed id that no book has. */
+const UNKNOWN_ID = '00000000-0000-4000-8000-000000000000';
 
 describe('Books API', () => {
   /** @type {import('node:http').Server | undefined} */
@@ -36,7 +37,7 @@ describe('Books API', () => {
     const text = await res.text();
     return { status: res.status, headers: res.headers, body: text ? JSON.parse(text) : undefined };
   };
-  /** @param {import('../src/modules/books/book.types').BookData} book */
+  /** @param {import('../src/modules/books/book.types.js').BookData} book */
   const createBook = async (book) => (await request('POST', '/api/v1/books', book)).body;
 
   beforeEach(async () => {
@@ -53,7 +54,7 @@ describe('Books API', () => {
       const res = await request('POST', '/api/v1/books', adultBook);
       assert.equal(res.status, 201);
       assert.match(res.body.id, /^[0-9a-f-]{36}$/);
-      assert.equal(res.headers.get('location'), '/api/v1/books?name=Dune');
+      assert.equal(res.headers.get('location'), `/api/v1/books/${res.body.id}`);
       assert.equal(res.body.recommendedAge, undefined);
       assert.deepEqual({ ...res.body, id: undefined, createdAt: undefined, updatedAt: undefined },
         { ...adultBook, id: undefined, createdAt: undefined, updatedAt: undefined });
@@ -244,10 +245,62 @@ describe('Books API', () => {
       assert.equal((await request('GET', '/api/v1/books?name=a&name=b')).status, 400);
     });
 
-    it('no longer exposes GET by id or by name path', async () => {
-      const created = await createBook(adultBook);
-      assert.equal((await request('GET', `/api/v1/books/${created.id}`)).status, 404);
+    it('does not expose GET by name path', async () => {
+      await createBook(adultBook);
       assert.equal((await request('GET', '/api/v1/books/name/Dune')).status, 404);
+    });
+  });
+
+  describe('GET /api/v1/books/:id', () => {
+    it('returns the book the Location header points to', async () => {
+      const created = await request('POST', '/api/v1/books', adultBook);
+      const res = await request('GET', /** @type {string} */ (created.headers.get('location')));
+      assert.equal(res.status, 200);
+      assert.deepEqual(res.body, created.body);
+    });
+
+    it('returns 404 for an unknown id', async () => {
+      assert.equal((await request('GET', `/api/v1/books/${UNKNOWN_ID}`)).status, 404);
+    });
+  });
+
+  describe('invalid id format', () => {
+    for (const method of ['GET', 'PUT', 'PATCH', 'DELETE']) {
+      it(`${method} returns 400`, async () => {
+        const body = method === 'PUT' || method === 'PATCH' ? adultBook : undefined;
+        const res = await request(method, '/api/v1/books/nope', body);
+        assert.equal(res.status, 400);
+        assert.deepEqual(res.body.error.details, ['"id" has an invalid format']);
+      });
+    }
+  });
+
+  describe('client errors raised by Express', () => {
+    it('returns 413 for an excessively large body', async () => {
+      const res = await request('POST', '/api/v1/books', { ...adultBook, name: 'x'.repeat(200 * 1024) });
+      assert.equal(res.status, 413);
+      assert.equal(typeof res.body.error.message, 'string');
+    });
+
+    /** @type {Array<[string, Record<string, string>]>} */
+    const unsupported = [
+      ['content encoding', { 'Content-Type': 'application/json', 'Content-Encoding': 'compress' }],
+      ['charset', { 'Content-Type': 'application/json; charset=latin1' }],
+    ];
+    for (const [name, headers] of unsupported) {
+      it(`returns 415 for an unsupported ${name}`, async () => {
+        const res = await fetch(`${baseUrl}/api/v1/books`, {
+          method: 'POST', headers, body: JSON.stringify(adultBook),
+        });
+        assert.equal(res.status, 415);
+        assert.equal(typeof (/** @type {any} */ (await res.json())).error.message, 'string');
+      });
+    }
+
+    it('returns 400 for a malformed URL', async () => {
+      const res = await request('GET', '/api/v1/books/%E0%A4%A');
+      assert.equal(res.status, 400);
+      assert.equal(res.body.error.message, 'Malformed URL');
     });
   });
 
@@ -277,7 +330,7 @@ describe('Books API', () => {
     });
 
     it('returns 404 for an unknown id', async () => {
-      const res = await request('PUT', '/api/v1/books/nope', adultBook);
+      const res = await request('PUT', `/api/v1/books/${UNKNOWN_ID}`, adultBook);
       assert.equal(res.status, 404);
     });
   });
@@ -391,7 +444,7 @@ describe('Books API', () => {
     });
 
     it('returns 404 for an unknown id', async () => {
-      assert.equal((await request('DELETE', '/api/v1/books/nope')).status, 404);
+      assert.equal((await request('DELETE', `/api/v1/books/${UNKNOWN_ID}`)).status, 404);
     });
 
     it('returns 404 when deleting the same id twice', async () => {

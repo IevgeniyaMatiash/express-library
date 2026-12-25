@@ -1,9 +1,7 @@
-'use strict';
-
-const { describe, it } = require('node:test');
-const assert = require('node:assert/strict');
-const BookBuilder = require('../src/modules/books/book.builder');
-const { ValidationError } = require('../src/errors');
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import BookBuilder from '../src/modules/books/book.builder.js';
+import { ValidationError } from '../src/errors/index.js';
 
 const baseBuilder = () => new BookBuilder()
   .withName('  Matilda ')

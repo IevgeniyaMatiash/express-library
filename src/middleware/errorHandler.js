@@ -1,26 +1,48 @@
-'use strict';
+import { STATUS_CODES } from 'node:http';
+import { AppError } from '../errors/index.js';
 
-const { AppError } = require('../errors');
+/**
+ * Client errors raised by Express and body-parser carry a 4xx `status`
+ * (413 body too large, 415 unsupported encoding, 400 undecodable URL, ...).
+ * @param {any} err
+ * @returns {boolean}
+ */
+function isHttpClientError(err) {
+  return Number.isInteger(err?.status) && err.status >= 400 && err.status < 500;
+}
+
+/**
+ * @param {any} err - an error accepted by isHttpClientError
+ * @returns {string}
+ */
+function clientErrorMessage(err) {
+  if (err.type === 'entity.parse.failed') {
+    return 'Malformed JSON body';
+  }
+  if (err instanceof URIError) {
+    return 'Malformed URL';
+  }
+  // http-errors sets `expose` when the message is safe to show to clients.
+  return err.expose ? err.message : (STATUS_CODES[err.status] ?? 'Bad Request');
+}
 
 /**
  * Central error handler. Express recognises error handlers by their 4-argument signature.
  * @type {import('express').ErrorRequestHandler}
  */
-// eslint-disable-next-line no-unused-vars
-function errorHandler(err, req, res, next) {
+function errorHandler(err, req, res) {
   if (err instanceof AppError) {
     return res.status(err.statusCode).json({
       error: { message: err.message, ...(err.details && { details: err.details }) },
     });
   }
 
-  // Malformed JSON body (thrown by express.json()).
-  if (err.type === 'entity.parse.failed') {
-    return res.status(400).json({ error: { message: 'Malformed JSON body' } });
+  if (isHttpClientError(err)) {
+    return res.status(err.status).json({ error: { message: clientErrorMessage(err) } });
   }
 
   console.error(err);
   return res.status(500).json({ error: { message: 'Internal server error' } });
 }
 
-module.exports = errorHandler;
+export default errorHandler;

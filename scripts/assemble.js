@@ -1,11 +1,9 @@
-'use strict';
-
 // Equivalent of `gradle assemble`: produces a deployable artifact in build/
 // containing only runtime files. Deploy with: cd build && npm ci --omit=dev && npm start
-const fs = require('node:fs');
-const path = require('node:path');
+import fs from 'node:fs';
+import path from 'node:path';
 
-const ROOT = path.resolve(__dirname, '..');
+const ROOT = path.resolve(import.meta.dirname, '..');
 const BUILD_DIR = path.join(ROOT, 'build');
 const ARTIFACTS = ['src', 'package.json', 'package-lock.json', 'README.md'];
 

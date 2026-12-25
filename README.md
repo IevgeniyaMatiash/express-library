@@ -4,6 +4,8 @@ RESTful API for a home library.
 
 ## Run
 
+Requires Node.js 26 LTS or newer.
+
 ```bash
 npm install
 npm start        # http://localhost:3000 (override with PORT)
@@ -30,7 +32,8 @@ Deploy the artifact with `cd build && npm ci --omit=dev && npm start`.
 | Method | Path   | Description                                                        | Success |
 |--------|--------|--------------------------------------------------------------------|---------|
 | GET    | `/`    | List books; optional filters `?name=`, `?author=`, `?genre=`, `?isRead=`, `?isInLibrary=` | 200 |
-| POST   | `/`    | Create a book                                                      | 201     |
+| GET    | `/:id` | Get one book                                                       | 200     |
+| POST   | `/`    | Create a book; `Location` points to `/api/v1/books/{id}`           | 201     |
 | PUT    | `/:id` | Replace a book (full payload; omitted flags become `false`, omitted optional fields are removed) | 200 |
 | PATCH  | `/:id` | Update some fields                                                 | 200     |
 | DELETE | `/:id` | Delete one book                                                    | 204     |
@@ -55,6 +58,14 @@ Books without an author never match an `author` filter.
 | `isRead`         | boolean | always present; `false` if not sent                 |
 
 Errors use `{ "error": { "message": "...", "details": ["..."] } }`.
+
+| Status | When                                                                          |
+|--------|-------------------------------------------------------------------------------|
+| 400    | Invalid payload, query or `id` format; malformed JSON or URL                  |
+| 404    | No such book or route                                                         |
+| 413    | Request body too large (over 100 KB)                                          |
+| 415    | Unsupported content encoding or charset                                       |
+
 With PATCH, changing `targetAudience` away from `child` drops `recommendedAge` automatically.
 
 ## Architecture

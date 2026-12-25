@@ -1,8 +1,6 @@
-'use strict';
-
-const config = require('./config');
-const createContainer = require('./container');
-const createApp = require('./app');
+import config from './config/index.js';
+import createContainer from './container.js';
+import createApp from './app.js';
 
 const app = createApp(createContainer());
 
