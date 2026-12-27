@@ -27,6 +27,24 @@ npm run dev      # restart on file changes
 
 Deploy the artifact with `cd build && npm ci --omit=dev && npm start`.
 
+## macOS executable
+
+`npm run package:macos` (from any OS) creates `build/macos/express-library`, a standalone
+executable for Apple Silicon Macs that needs no Node.js installed. Intel Macs are not supported.
+
+When built on a Mac it is ready to run. When built on Windows or Linux, copy it to the Mac and
+sign it once there, because macOS refuses to run unsigned arm64 programs:
+
+```bash
+chmod +x express-library
+codesign --force --sign - express-library
+./express-library               # http://localhost:3000
+PORT=8080 ./express-library     # another port
+```
+
+If macOS blocks a downloaded copy, run `xattr -d com.apple.quarantine express-library`.
+`npm run clean`, `assemble` and `build` delete `build/`, including this executable.
+
 ## Books — `/api/v1/books`
 
 | Method | Path   | Description                                                        | Success |

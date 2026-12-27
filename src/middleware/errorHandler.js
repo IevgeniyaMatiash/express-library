@@ -30,7 +30,7 @@ function clientErrorMessage(err) {
  * Central error handler. Express recognises error handlers by their 4-argument signature.
  * @type {import('express').ErrorRequestHandler}
  */
-function errorHandler(err, req, res) {
+function errorHandler(err, req, res, _next) {
   if (err instanceof AppError) {
     return res.status(err.statusCode).json({
       error: { message: err.message, ...(err.details && { details: err.details }) },

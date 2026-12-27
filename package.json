@@ -14,6 +14,7 @@
     "test:coverage": "node --test --experimental-test-coverage --test-coverage-include=src/**",
     "check": "npm run lint && npm run typecheck && npm run test",
     "assemble": "node scripts/assemble.js",
+    "package:macos": "node scripts/package-macos.js",
     "build": "npm run clean && npm run check && npm run assemble"
   },
   "keywords": [],
@@ -29,6 +30,7 @@
     "@eslint/js": "^10.0.1",
     "@types/express": "^5.0.6",
     "@types/node": "^26.6.12",
+    "esbuild": "^0.28.2",
     "eslint": "^10.17.0",
     "globals": "^17.15.0",
     "typescript": "^7.0.2"
