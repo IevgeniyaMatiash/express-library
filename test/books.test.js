@@ -412,6 +412,15 @@ describe('Books API', () => {
       assert.equal((await request('DELETE', '/api/v1/books?name=a&name=b')).status, 400);
     });
 
+    it('rejects unknown parameters without deleting anything', async () => {
+      await createBook(adultBook);
+      await createBook({ ...adultBook, author: 'Someone Else' });
+      const res = await request('DELETE', '/api/v1/books?name=Dune&autor=Frank%20Herbert');
+      assert.equal(res.status, 400);
+      assert.deepEqual(res.body.error.details, ['Unknown query parameter(s): autor']);
+      assert.equal((await request('GET', '/api/v1/books')).body.length, 2);
+    });
+
     it('narrows the deletion with author / genre, matching GET with the same query', async () => {
       await createBook(adultBook);
       const other = await createBook({ ...adultBook, author: 'Someone Else' });

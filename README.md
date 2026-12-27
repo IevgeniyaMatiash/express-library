@@ -61,7 +61,8 @@ Text filters (`name`, `author`, `genre`) compare case-insensitively, ignoring su
 `isRead` / `isInLibrary` take `true` or `false`. Filters combine with AND
 (`?isRead=false&isInLibrary=true` — unread books on the shelf). They return every match (an empty list if none).
 Books without an author never match an `author` filter.
-`DELETE ?name=…` removes exactly the books `GET` with the same query lists.
+`DELETE ?name=…` removes exactly the books `GET` with the same query lists. Unlike `GET`, which ignores
+unknown query parameters, it rejects them with 400, so a mistyped filter never deletes extra books.
 
 ### Book fields
 

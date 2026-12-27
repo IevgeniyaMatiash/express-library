@@ -101,7 +101,7 @@ class BookService {
    * returns. The name parameter is mandatory.
    * @param {Record<string, unknown>} [query] - raw query string parameters
    * @returns {Promise<number>} how many books were deleted
-   * @throws {ValidationError} if "name" is missing or invalid
+   * @throws {ValidationError} if "name" is missing, or any parameter is invalid or unknown
    * @throws {NotFoundError} if no book matches
    */
   async deleteByName(query) {

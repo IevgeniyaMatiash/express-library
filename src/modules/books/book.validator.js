@@ -15,6 +15,8 @@ const ALLOWED_FIELDS = Object.freeze([
 const STRING_FILTER_FIELDS = Object.freeze(['name', 'author', 'genre']);
 /** @type {ReadonlyArray<'isRead' | 'isInLibrary'>} */
 const BOOLEAN_FILTER_FIELDS = Object.freeze(['isRead', 'isInLibrary']);
+/** @type {readonly string[]} */
+const FILTER_FIELDS = Object.freeze([...STRING_FILTER_FIELDS, ...BOOLEAN_FILTER_FIELDS]);
 
 const MAX_STRING_LENGTH = 255;
 const MIN_RECOMMENDED_AGE = 0;
@@ -200,15 +202,26 @@ function validateBookFilter(query = {}) {
 
 /**
  * Like validateBookFilter, but "name" is mandatory (e.g. for DELETE ?name=),
- * so a request without it can never affect every book.
+ * so a request without it can never affect every book. Unknown parameters are
+ * rejected: ignoring a mistyped filter would match more books than intended.
  *
  * @param {Record<string, unknown>} [query]
  * @returns {BookFilter & { name: string }}
  * @throws {ValidationError}
  */
 function validateRequiredNameFilter(query = {}) {
+  /** @type {string[]} */
+  const errors = [];
+
+  const unknownParams = Object.keys(query).filter((key) => !FILTER_FIELDS.includes(key));
+  if (unknownParams.length > 0) {
+    errors.push(`Unknown query parameter(s): ${unknownParams.join(', ')}`);
+  }
   if (query.name === undefined) {
-    throw new ValidationError(['Query parameter "name" is required']);
+    errors.push('Query parameter "name" is required');
+  }
+  if (errors.length > 0) {
+    throw new ValidationError(errors);
   }
   return /** @type {BookFilter & { name: string }} */ (validateBookFilter(query));
 }
