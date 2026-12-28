@@ -28,7 +28,7 @@ function createRequestLogger(logger) {
           http: { method, url, status_code: status, request_id: requestId },
           duration,
           network: { client: { ip } },
-          ...(res.locals.userId && { usr: { id: res.locals.userId } }),
+          ...(res.locals.actor && { usr: { id: res.locals.actor.id } }),
         },
       );
     });

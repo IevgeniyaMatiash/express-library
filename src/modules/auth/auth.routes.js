@@ -11,4 +11,15 @@ function createAuthRouter(authController) {
   return router;
 }
 
-export default createAuthRouter;
+/**
+ * Expects an authenticated request.
+ * @param {import('./user.controller.js').default} userController
+ * @returns {import('express').Router}
+ */
+function createUserRouter(userController) {
+  const router = Router();
+  router.patch('/:username', userController.changeRole);
+  return router;
+}
+
+export { createAuthRouter, createUserRouter };

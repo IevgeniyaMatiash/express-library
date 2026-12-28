@@ -1,3 +1,4 @@
+import { USER_ROLES, isUserRole } from '../../constants/userRole.js';
 import { ValidationError } from '../../errors/index.js';
 import isPlainObject from '../../utils/isPlainObject.js';
 
@@ -37,4 +38,16 @@ function validateCredentials(payload) {
   };
 }
 
-export default validateCredentials;
+/**
+ * @param {unknown} payload - raw request body
+ * @returns {import('./auth.types.js').UserRoleValue}
+ * @throws {ValidationError}
+ */
+function validateRoleChange(payload) {
+  if (!isPlainObject(payload) || Object.keys(payload).join() !== 'role' || !isUserRole(payload.role)) {
+    throw new ValidationError([`Request body must be { "role": ... } with one of: ${USER_ROLES.join(', ')}`]);
+  }
+  return payload.role;
+}
+
+export { validateCredentials, validateRoleChange };

@@ -70,7 +70,10 @@ class SequelizeBookRepository extends BookRepository {
   /** @override @param {BookFilter} [filter] @returns {Promise<Book[]>} */
   async findAll(filter = {}) {
     // Matching first and loading second, so a book found by one author still lists all of them.
-    return translateErrors(async () => this.#load(await this.#findMatchingIds(filter)));
+    return translateErrors(async () => {
+      const matches = await this.#findMatches(filter);
+      return this.#load(matches.map(({ id }) => id));
+    });
   }
 
   /** @override @param {string} id @returns {Promise<Book | null>} */
@@ -79,10 +82,10 @@ class SequelizeBookRepository extends BookRepository {
     return book ?? null;
   }
 
-  /** @override @param {BookData} data @returns {Promise<Book>} */
-  async create(data) {
+  /** @override @param {BookData} data @param {string} ownerId @returns {Promise<Book>} */
+  async create(data, ownerId) {
     return this.#inTransaction(async (transaction) => {
-      const row = await this.#models.Book.create(toBookRow(data), { transaction });
+      const row = await this.#models.Book.create({ ...toBookRow(data), ownerId }, { transaction });
       const id = /** @type {string} */ (row.get('id'));
       await this.#link(id, data, transaction);
       const [book] = await this.#load([id], transaction);
@@ -111,11 +114,18 @@ class SequelizeBookRepository extends BookRepository {
     return translateErrors(async () => (await this.#models.Book.destroy({ where: { id } })) > 0);
   }
 
-  /** @override @param {BookFilter} filter @returns {Promise<number>} */
-  async deleteMany(filter) {
+  /**
+   * @override
+   * @param {BookFilter} filter
+   * @param {(books: Pick<Book, 'ownerId'>[]) => void} authorize
+   * @returns {Promise<number>}
+   */
+  async deleteMany(filter, authorize) {
     return this.#inTransaction(async (transaction) => {
       // Locks the matches, so a concurrent edit cannot make this delete a book that no longer matches.
-      const ids = await this.#findMatchingIds(filter, transaction);
+      const matches = await this.#findMatches(filter, transaction);
+      authorize(matches);
+      const ids = matches.map(({ id }) => id);
       return this.#models.Book.destroy({ where: { id: ids }, transaction });
     });
   }
@@ -133,9 +143,9 @@ class SequelizeBookRepository extends BookRepository {
    * Every given filter field must match.
    * @param {BookFilter} filter
    * @param {Transaction} [transaction] - if given, matching books stay locked until it ends
-   * @returns {Promise<string[]>}
+   * @returns {Promise<Pick<Book, 'id' | 'ownerId'>[]>}
    */
-  async #findMatchingIds({ title, author, genre, readingStatus, isInLibrary }, transaction = undefined) {
+  async #findMatches({ title, author, genre, readingStatus, isInLibrary }, transaction = undefined) {
     const { Book, Author, Genre } = this.#models;
     /** @type {string[]} */
     const noColumns = [];
@@ -149,7 +159,7 @@ class SequelizeBookRepository extends BookRepository {
     const fullName = fn('trim', fn('concat', col('authors.first_name'), ' ', col('authors.last_name')));
 
     const rows = await Book.findAll({
-      attributes: ['id'],
+      attributes: ['id', 'ownerId'],
       where: {
         [Op.and]: [
           ...(title === undefined ? [] : [equalsText(col('Book.title'), title)]),
@@ -163,7 +173,10 @@ class SequelizeBookRepository extends BookRepository {
       ],
       ...(transaction && { transaction, lock: { level: transaction.LOCK.UPDATE, of: Book } }),
     });
-    return rows.map((row) => /** @type {string} */ (row.get('id')));
+    return rows.map((row) => {
+      const { id, ownerId } = row.get({ plain: true });
+      return { id, ownerId };
+    });
   }
 
   /**

@@ -2,18 +2,18 @@ import { UnauthorizedError } from '../errors/index.js';
 
 /**
  * Lets a request through only with a valid `Authorization: Bearer <JWT>` header.
- * The id of the user becomes available as `res.locals.userId`.
+ * The user's id and role become available as `res.locals.actor`.
  *
- * @param {import('../modules/auth/token.service.js').default} tokenService
+ * @param {import('../modules/auth/auth.service.js').default} authService
  * @returns {import('express').RequestHandler}
  */
-function createAuthenticate(tokenService) {
+function createAuthenticate(authService) {
   return async (req, res, next) => {
     const [, token] = /^Bearer +(\S+)$/i.exec(req.get('Authorization') ?? '') ?? [];
     if (!token) {
       throw new UnauthorizedError('A bearer token is required');
     }
-    res.locals.userId = await tokenService.verify(token);
+    res.locals.actor = await authService.authenticate(token);
     next();
   };
 }

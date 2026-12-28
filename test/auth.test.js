@@ -14,7 +14,9 @@ import { InMemoryBookRepository } from '../src/modules/books/index.js';
 
 const jwt = { secret: 'test-secret'.repeat(3), expiresIn: 60 };
 const reader = { username: 'Reader', password: 'correct horse' };
-const USER_ID = '00000000-0000-4000-8000-000000000000';
+const BOOK_ID = '00000000-0000-4000-8000-000000000000';
+/** Set once the user exists. */
+let userId = '';
 
 /** @param {unknown} value */
 const encode = (value) => Buffer.from(JSON.stringify(value)).toString('base64url');
@@ -29,7 +31,7 @@ const forge = (claims, { secret = jwt.secret, alg = 'HS256' } = {}) => {
   return `${content}.${signature}`;
 };
 const inOneMinute = () => Math.floor(Date.now() / 1000) + 60;
-const validClaims = () => ({ sub: USER_ID, iss: 'express-library', exp: inOneMinute() });
+const validClaims = () => ({ sub: userId, iss: 'express-library', exp: inOneMinute() });
 
 const openInMemory = async () => ({
   createEmptyRepository: async () => /** @type {UserRepository} */ (new InMemoryUserRepository()),
@@ -101,7 +103,8 @@ for (const [storageName, openStorage] of /** @type {const} */ ([['in-memory', op
     it('registers, logs in and opens the books with the token', async () => {
       const registered = await request('POST', '/auth/register', { body: reader });
       assert.equal(registered.status, 201);
-      assert.deepEqual(Object.keys(registered.body), ['id', 'username']);
+      assert.deepEqual(Object.keys(registered.body), ['id', 'username', 'role']);
+      assert.equal(registered.body.role, 'member');
       assert.equal(registered.body.username, 'reader');
 
       const login = await request('POST', '/auth/login', { body: { ...reader, username: 'READER' } });
@@ -168,8 +171,10 @@ describe('Access to books', () => {
   let booksUrl;
 
   before(async () => {
+    const userRepository = new InMemoryUserRepository();
+    ({ id: userId } = await userRepository.create({ username: 'member', passwordHash: '-', role: 'member' }));
     server = createApp(createContainer({
-      bookRepository: new InMemoryBookRepository(), userRepository: new InMemoryUserRepository(), jwt, logger: new Logger([]),
+      bookRepository: new InMemoryBookRepository(), userRepository, jwt, logger: new Logger([]),
     })).listen(0);
     await new Promise((resolve) => server.once('listening', resolve));
     const { port } = /** @type {import('node:net').AddressInfo} */ (server.address());
@@ -186,7 +191,7 @@ describe('Access to books', () => {
   it('needs a token for every method, checked before the body is read', async () => {
     for (const [method, path] of [
       ['GET', ''], ['POST', ''], ['DELETE', '?title=x'],
-      ['GET', `/${USER_ID}`], ['PUT', `/${USER_ID}`], ['PATCH', `/${USER_ID}`], ['DELETE', `/${USER_ID}`],
+      ['GET', `/${BOOK_ID}`], ['PUT', `/${BOOK_ID}`], ['PATCH', `/${BOOK_ID}`], ['DELETE', `/${BOOK_ID}`],
     ]) {
       const res = await fetch(`${booksUrl}${path}`, {
         method, headers: { 'Content-Type': 'application/json' }, body: method === 'GET' ? undefined : '{malformed',
@@ -212,6 +217,7 @@ describe('Access to books', () => {
     ['another issuer', () => `Bearer ${forge({ ...validClaims(), iss: 'other' })}`, 'The token is invalid'],
     ['no expiry', () => `Bearer ${forge({ ...validClaims(), exp: undefined })}`, 'The token is invalid'],
     ['an expired token', () => `Bearer ${forge({ ...validClaims(), exp: inOneMinute() - 120 })}`, 'The token has expired'],
+    ['a user that does not exist', () => `Bearer ${forge({ ...validClaims(), sub: BOOK_ID })}`, 'The user no longer exists'],
   ];
   for (const [name, authorization, detail] of rejected) {
     it(`rejects ${name}`, async () => {

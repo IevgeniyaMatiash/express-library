@@ -1,12 +1,14 @@
 import { NotFoundError, ValidationError } from '../../errors/index.js';
 import BookBuilder from './book.builder.js';
+import { assertCanModify, assertCanWrite } from './book.policy.js';
 import { validateBookFilter, validateRequiredTitleFilter } from './book.validator.js';
 
+/** @typedef {import('../auth/auth.types.js').Actor} Actor */
 /** @typedef {import('./book.types.js').Book} Book */
 /** @typedef {import('./repositories/BookRepository.js').default} BookRepository */
 
 /**
- * Business logic for books. Storage-agnostic: works with any BookRepository.
+ * Business logic for books. Changing books throws ForbiddenError if the actor may not (see book.policy.js). Storage-agnostic: works with any BookRepository.
  */
 class BookService {
   /** @type {BookRepository} */
@@ -45,23 +47,26 @@ class BookService {
 
   /**
    * @param {unknown} payload - raw request body
+   * @param {Actor} actor - becomes the owner
    * @returns {Promise<Book>}
    */
-  async create(payload) {
+  async create(payload, actor) {
+    assertCanWrite(actor);
     const data = new BookBuilder().apply(payload).build();
-    return this.#bookRepository.create(data);
+    return this.#bookRepository.create(data, actor.id);
   }
 
   /**
    * Full replacement (PUT): payload must be a complete, valid book.
    * @param {string} id
    * @param {unknown} payload - raw request body
+   * @param {Actor} actor
    * @returns {Promise<Book>}
    * @throws {ValidationError}
    * @throws {NotFoundError}
    */
-  async replace(id, payload) {
-    await this.getById(id);
+  async replace(id, payload, actor) {
+    await this.#getModifiable(id, actor);
     const data = new BookBuilder().apply(payload).build();
     return this.#replaceExisting(id, data);
   }
@@ -70,12 +75,13 @@ class BookService {
    * Partial update (PATCH): payload is applied on top of the existing book, then validated as a whole.
    * @param {string} id
    * @param {unknown} patch - raw request body
+   * @param {Actor} actor
    * @returns {Promise<Book>}
    * @throws {ValidationError}
    * @throws {NotFoundError}
    */
-  async update(id, patch) {
-    const existing = await this.getById(id);
+  async update(id, patch, actor) {
+    const existing = await this.#getModifiable(id, actor);
     const data = BookBuilder.from(existing).apply(patch).build();
     return this.#replaceExisting(id, data);
   }
@@ -83,12 +89,13 @@ class BookService {
   /**
    * Deletes a single book by id.
    * @param {string} id
+   * @param {Actor} actor
    * @returns {Promise<void>}
    * @throws {ValidationError}
    * @throws {NotFoundError}
    */
-  async deleteById(id) {
-    this.#assertValidId(id);
+  async deleteById(id, actor) {
+    await this.#getModifiable(id, actor);
     const deleted = await this.#bookRepository.delete(id);
     if (!deleted) {
       throw new NotFoundError(`Book with id "${id}" not found`);
@@ -98,19 +105,33 @@ class BookService {
   /**
    * Deletes every book matching ?title= (case-insensitive), narrowed further by
    * any other list filter given — exactly the books GET with the same query
-   * returns. The title parameter is mandatory.
-   * @param {Record<string, unknown>} [query] - raw query string parameters
+   * returns. The title parameter is mandatory. If the actor may not delete one of them, none is deleted.
+   * @param {Record<string, unknown>} query - raw query string parameters
+   * @param {Actor} actor
    * @returns {Promise<number>} how many books were deleted
    * @throws {ValidationError} if "title" is missing, or any parameter is invalid or unknown
    * @throws {NotFoundError} if no book matches
    */
-  async deleteByTitle(query) {
+  async deleteByTitle(query, actor) {
+    assertCanWrite(actor);
     const filter = validateRequiredTitleFilter(query);
-    const deletedCount = await this.#bookRepository.deleteMany(filter);
+    const deletedCount = await this.#bookRepository.deleteMany(filter, (books) => assertCanModify(actor, books));
     if (deletedCount === 0) {
       throw new NotFoundError(`No book matches title "${filter.title}"${Object.keys(filter).length > 1 ? ' and the given filters' : ''}`);
     }
     return deletedCount;
+  }
+
+  /**
+   * @param {string} id
+   * @param {Actor} actor
+   * @returns {Promise<Book>}
+   */
+  async #getModifiable(id, actor) {
+    assertCanWrite(actor);
+    const book = await this.getById(id);
+    assertCanModify(actor, [book]);
+    return book;
   }
 
   /**

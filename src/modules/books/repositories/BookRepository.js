@@ -41,15 +41,16 @@ class BookRepository {
 
   /**
    * @param {BookData} data
+   * @param {string} ownerId
    * @returns {Promise<Book>}
    */
   // eslint-disable-next-line no-unused-vars
-  async create(data) {
+  async create(data, ownerId) {
     throw new Error('Not implemented');
   }
 
   /**
-   * Replaces all book data fields.
+   * Replaces all book data fields; the owner stays the same.
    * @param {string} id
    * @param {BookData} data
    * @returns {Promise<Book | null>} null if the book does not exist
@@ -72,10 +73,11 @@ class BookRepository {
    * Deletes every book matching the filter (same matching rules as findAll).
    * Callers must pass a non-empty filter.
    * @param {BookFilter} filter
+   * @param {(books: Pick<Book, 'ownerId'>[]) => void} authorize - gets the matching books; nothing is deleted if it throws
    * @returns {Promise<number>} how many books were deleted
    */
   // eslint-disable-next-line no-unused-vars
-  async deleteMany(filter) {
+  async deleteMany(filter, authorize) {
     throw new Error('Not implemented');
   }
 }

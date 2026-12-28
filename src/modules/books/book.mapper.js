@@ -17,6 +17,7 @@ const sortKey = ({ firstName = '', lastName }) => `${lastName} ${firstName}`;
 function toBookResponse(book) {
   return {
     id: book.id,
+    ownerId: book.ownerId,
     title: book.title,
     authors: book.authors.toSorted((a, b) => sortKey(a).localeCompare(sortKey(b))),
     genres: book.genres.toSorted((a, b) => a.localeCompare(b)),

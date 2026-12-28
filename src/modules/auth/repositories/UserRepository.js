@@ -7,6 +7,14 @@
  */
 class UserRepository {
   /**
+   * @param {string} _id
+   * @returns {Promise<User | null>}
+   */
+  async findById(_id) {
+    throw new Error('Not implemented');
+  }
+
+  /**
    * @param {string} _username - lower case
    * @returns {Promise<User | null>}
    */
@@ -20,6 +28,15 @@ class UserRepository {
    * @throws {import('../../../errors/index.js').ConflictError} if the username is taken
    */
   async create(_data) {
+    throw new Error('Not implemented');
+  }
+
+  /**
+   * @param {string} _id - of an existing user
+   * @param {import('../auth.types.js').UserRoleValue} _role
+   * @returns {Promise<User>}
+   */
+  async updateRole(_id, _role) {
     throw new Error('Not implemented');
   }
 }

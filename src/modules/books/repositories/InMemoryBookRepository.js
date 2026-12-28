@@ -56,11 +56,11 @@ class InMemoryBookRepository extends BookRepository {
     return book ? structuredClone(book) : null;
   }
 
-  /** @override @param {BookData} data @returns {Promise<Book>} */
-  async create(data) {
+  /** @override @param {BookData} data @param {string} ownerId @returns {Promise<Book>} */
+  async create(data, ownerId) {
     const now = new Date();
     /** @type {Book} */
-    const book = { id: randomUUID(), ...data, createdAt: now, updatedAt: now };
+    const book = { id: randomUUID(), ownerId, ...data, createdAt: now, updatedAt: now };
     this.#books.set(book.id, book);
     return structuredClone(book);
   }
@@ -72,7 +72,7 @@ class InMemoryBookRepository extends BookRepository {
       return null;
     }
     /** @type {Book} */
-    const updated = { id, ...data, createdAt: existing.createdAt, updatedAt: new Date() };
+    const updated = { id, ownerId: existing.ownerId, ...data, createdAt: existing.createdAt, updatedAt: new Date() };
     this.#books.set(id, updated);
     return structuredClone(updated);
   }
@@ -82,9 +82,15 @@ class InMemoryBookRepository extends BookRepository {
     return this.#books.delete(id);
   }
 
-  /** @override @param {BookFilter} filter @returns {Promise<number>} */
-  async deleteMany(filter) {
+  /**
+   * @override
+   * @param {BookFilter} filter
+   * @param {(books: Pick<Book, 'ownerId'>[]) => void} authorize
+   * @returns {Promise<number>}
+   */
+  async deleteMany(filter, authorize) {
     const matching = [...this.#books.values()].filter(matchesFilter(filter));
+    authorize(matching);
     for (const book of matching) {
       this.#books.delete(book.id);
     }

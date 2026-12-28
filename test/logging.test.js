@@ -33,12 +33,15 @@ describe('Request logging', () => {
   /** @type {string} */
   let token;
   const bookRepository = new InMemoryBookRepository();
-  const userId = '00000000-0000-4000-8000-000000000000';
+  /** @type {string} */
+  let userId;
 
   before(async () => {
+    const userRepository = new InMemoryUserRepository();
+    ({ id: userId } = await userRepository.create({ username: 'member', passwordHash: '-', role: 'member' }));
     const container = createContainer({
       bookRepository,
-      userRepository: new InMemoryUserRepository(),
+      userRepository,
       jwt: { secret: 'test-secret'.repeat(3), expiresIn: 60 },
       logger: new Logger([{ write: (entry) => entries.push(entry) }]),
     });

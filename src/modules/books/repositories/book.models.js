@@ -19,6 +19,8 @@ function defineBookModels(sequelize) {
     targetAudience: { type: DataTypes.ENUM(...TARGET_AUDIENCES), allowNull: false },
     recommendedAge: { type: DataTypes.SMALLINT },
     isInLibrary: { type: DataTypes.BOOLEAN, allowNull: false },
+    // Refers to the auth module by table name only. Books outlive their owner.
+    ownerId: { type: DataTypes.UUID, references: { model: 'users', key: 'id' }, onDelete: 'SET NULL' },
   }, { tableName: 'books', underscored: true });
 
   const Author = sequelize.define('Author', {

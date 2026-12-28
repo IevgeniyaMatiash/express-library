@@ -25,8 +25,9 @@
  */
 
 /**
- * A stored book.
- * @typedef {BookData & {id: string, createdAt: Date, updatedAt: Date}} Book
+ * A stored book. `ownerId` is the user who added it: null if that user is gone, or if
+ * the book is older than ownership.
+ * @typedef {BookData & {id: string, ownerId: string | null, createdAt: Date, updatedAt: Date}} Book
  */
 
 /**
@@ -44,6 +45,7 @@
  * Public API representation of a book.
  * @typedef {object} BookResponse
  * @property {string} id
+ * @property {string | null} ownerId
  * @property {string} title
  * @property {BookAuthor[]} authors
  * @property {string[]} genres

@@ -19,8 +19,8 @@ class AuthController {
    * @returns {Promise<void>}
    */
   register = async (req, res) => {
-    const { id, username } = await this.#authService.register(req.body);
-    res.status(201).json({ id, username });
+    const { id, username, role } = await this.#authService.register(req.body);
+    res.status(201).json({ id, username, role });
   };
 
   /**

@@ -47,7 +47,7 @@ class BookController {
    * @returns {Promise<void>}
    */
   create = async (req, res) => {
-    const book = await this.#bookService.create(req.body);
+    const book = await this.#bookService.create(req.body, res.locals.actor);
     res.status(201).location(`${req.baseUrl}/${book.id}`).json(toBookResponse(book));
   };
 
@@ -58,7 +58,7 @@ class BookController {
    * @returns {Promise<void>}
    */
   replace = async (req, res) => {
-    const book = await this.#bookService.replace(req.params.id, req.body);
+    const book = await this.#bookService.replace(req.params.id, req.body, res.locals.actor);
     res.json(toBookResponse(book));
   };
 
@@ -69,7 +69,7 @@ class BookController {
    * @returns {Promise<void>}
    */
   update = async (req, res) => {
-    const book = await this.#bookService.update(req.params.id, req.body);
+    const book = await this.#bookService.update(req.params.id, req.body, res.locals.actor);
     res.json(toBookResponse(book));
   };
 
@@ -80,7 +80,7 @@ class BookController {
    * @returns {Promise<void>}
    */
   deleteById = async (req, res) => {
-    await this.#bookService.deleteById(req.params.id);
+    await this.#bookService.deleteById(req.params.id, res.locals.actor);
     res.status(204).end();
   };
 
@@ -91,7 +91,7 @@ class BookController {
    * @returns {Promise<void>}
    */
   deleteByTitle = async (req, res) => {
-    await this.#bookService.deleteByTitle(req.query);
+    await this.#bookService.deleteByTitle(req.query, res.locals.actor);
     res.status(204).end();
   };
 }

@@ -13,6 +13,11 @@ const config = Object.freeze({
     secret: process.env.JWT_SECRET ?? '',
     expiresIn: Number(process.env.JWT_EXPIRES_IN || 3600),
   }),
+  // The first admin, created on startup; only an admin can appoint others.
+  admin: Object.freeze({
+    username: process.env.ADMIN_USERNAME ?? '',
+    password: process.env.ADMIN_PASSWORD ?? '',
+  }),
   // DD_* are the variable names that Datadog's own tools use.
   datadog: Object.freeze({
     apiKey: process.env.DD_API_KEY,

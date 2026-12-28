@@ -23,18 +23,19 @@ Books are stored in PostgreSQL through the [Sequelize](https://sequelize.org) OR
 | `DATABASE_URL`      | required, `postgres://user:password@host:port/database`                       |
 | `JWT_SECRET`        | required, at least 32 random characters; whoever knows it can log in as anyone |
 | `JWT_EXPIRES_IN`    | optional, token lifetime in seconds, default 3600                             |
+| `ADMIN_USERNAME`, `ADMIN_PASSWORD` | optional, the first admin (see [Roles](#roles))                |
 | `PORT`              | optional, default 3000                                                        |
 | `DD_API_KEY`        | optional, sends the logs to Datadog as well (see [Logging](#logging))         |
 | `TEST_DATABASE_URL` | optional, server for the API tests — **its library tables are emptied**       |
 
-Variables come from the environment or from `.env` in the working directory. Missing tables are
-created on startup; existing tables are never altered, so later schema changes need a migration.
+Variables come from the environment or from `.env` in the working directory. Missing tables and
+columns are added on startup; existing columns are never altered, so other schema changes need a migration.
 Create the database with a UTF-8 locale (the PostgreSQL default), otherwise non-Latin filters become case-sensitive.
 
 | Table          | Columns                                                                                                    |
 |----------------|------------------------------------------------------------------------------------------------------------|
-| `books`        | `id`, `title`, `reading_status`, `target_audience`, `recommended_age`, `is_in_library`, `created_at`, `updated_at` |
-| `users`        | `id`, `username`, `password_hash`, `created_at`, `updated_at`                                               |
+| `books`        | `id`, `title`, `reading_status`, `target_audience`, `recommended_age`, `is_in_library`, `owner_id`, `created_at`, `updated_at` |
+| `users`        | `id`, `username`, `password_hash`, `role`, `created_at`, `updated_at`                                               |
 | `authors`      | `id`, `first_name`, `last_name`                                                                            |
 | `book_authors` | `book_id`, `author_id`                                                                                     |
 | `genres`       | `id`, `name`                                                                                               |
@@ -99,7 +100,22 @@ curl http://localhost:3000/api/v1/books -H "Authorization: Bearer $TOKEN"
 
 Tokens are signed with HS256 and expire after `JWT_EXPIRES_IN` seconds; then log in again. A token cannot
 be revoked earlier, except all at once by changing `JWT_SECRET`. Passwords are stored as salted scrypt hashes.
-All users have the same rights and share one library, and anyone who can reach the API can register.
+Anyone who can reach the API can register.
+
+### Roles
+
+| Role     | View books | Add books | Change and delete books | Assign roles |
+|----------|------------|-----------|-------------------------|--------------|
+| `reader` | yes        | no        | no                      | no           |
+| `member` | yes        | yes       | their own               | no           |
+| `admin`  | yes        | yes       | all                     | yes          |
+
+New users are members. Anything a role does not allow is answered with 403.
+
+To get the first admin, set `ADMIN_USERNAME` and `ADMIN_PASSWORD` before starting the app: the user is created,
+or promoted if they already registered with that same password. An admin then assigns roles with
+`PATCH /api/v1/users/:username` and `{ "role": "reader" }`; the new role applies at once, even to tokens already
+issued. Admins cannot change their own role.
 
 ## Books — `/api/v1/books`
 
@@ -120,6 +136,12 @@ Text filters (`title`, `author`, `genre`) compare case-insensitively, ignoring s
 Books without an author never match an `author` filter.
 `DELETE ?title=…` removes exactly the books `GET` with the same query lists. Unlike `GET`, which ignores
 unknown query parameters, it rejects them with 400, so a mistyped filter never deletes extra books.
+
+### Ownership
+
+Whoever adds a book owns it. Responses show the owner's user id as `ownerId`; it cannot be sent or changed.
+It is `null` for books added before owners existed, which only admins can change or delete.
+For a member, `DELETE ?title=…` deletes nothing and returns 403 if any matching book belongs to someone else.
 
 ### Book fields
 
@@ -150,7 +172,8 @@ Errors are `application/problem+json` ([RFC 9457](https://www.rfc-editor.org/rfc
 |--------|-------------------------------------------------------------------------------|
 | 400    | Invalid payload, query or `id` format; malformed JSON or URL                  |
 | 401    | Missing, invalid or expired token; wrong username or password                 |
-| 404    | No such book or route                                                         |
+| 403    | The user's role does not allow it, or the book belongs to someone else        |
+| 404    | No such book, user or route                                                         |
 | 409    | Username taken; conflict with stored data or with a concurrent request        |
 | 413    | Request body too large (over 100 KB)                                          |
 | 415    | Unsupported content encoding or charset                                       |
@@ -196,18 +219,19 @@ src/
   container.js        composition root — wires concrete implementations
   config/             configuration from environment
   database/           PostgreSQL connection (Sequelize), database error → AppError translation
-  constants/          shared enums (TargetAudience, ReadingStatus)
+  constants/          shared enums (TargetAudience, ReadingStatus, UserRole)
   errors/             AppError hierarchy (NotFoundError, ValidationError, ConflictError, ...)
   logging/            Logger and its transports (console, Datadog)
   middleware/         request logger, JWT check, 404 and central error handler
   utils/              small shared helpers
-  modules/auth/       registration, login, JWT issuing and checking, users table
+  modules/auth/       registration, login, JWT issuing and checking, users and roles
   modules/books/
     book.routes.js      URL → controller mapping
     book.controller.js  HTTP in/out only
     book.service.js     business rules
     book.builder.js     fluent BookBuilder — assembles book data, validates on build()
     book.validator.js   payload validation rules
+    book.policy.js      who may add, change and delete books
     book.mapper.js      storage entity → API response
     repositories/       BookRepository contract, Sequelize models and implementation, in-memory one for tests
 ```

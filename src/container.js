@@ -1,5 +1,5 @@
 import {
-  AuthController, AuthService, SequelizeUserRepository, TokenService,
+  AuthController, AuthService, SequelizeUserRepository, TokenService, UserController,
 } from './modules/auth/index.js';
 import {
   BookService, BookController, SequelizeBookRepository,
@@ -14,6 +14,8 @@ import {
  * @typedef {object} Container
  * @property {import('./modules/auth/auth.controller.js').default} authController
  * @property {import('./modules/books/book.controller.js').default} bookController
+ * @property {UserController} userController
+ * @property {AuthService} authService
  * @property {TokenService} tokenService
  * @property {Logger} logger
  */
@@ -39,7 +41,9 @@ function createContainer(deps) {
 
   return {
     authController: new AuthController({ authService }),
+    userController: new UserController({ authService }),
     bookController: new BookController({ bookService }),
+    authService,
     tokenService,
     logger: deps.logger,
   };

@@ -5,14 +5,15 @@ import { PGLiteSocketServer } from '@electric-sql/pglite-socket';
 import createApp from '../src/app.js';
 import createContainer from '../src/container.js';
 import createDatabase from '../src/database/index.js';
+import prepareSchema from '../src/database/prepareSchema.js';
 import { Logger } from '../src/logging/index.js';
-import { InMemoryUserRepository } from '../src/modules/auth/index.js';
+import { InMemoryUserRepository, SequelizeUserRepository } from '../src/modules/auth/index.js';
 import { BookBuilder, InMemoryBookRepository, SequelizeBookRepository } from '../src/modules/books/index.js';
 
 /** @typedef {import('../src/modules/books/index.js').BookRepository} BookRepository */
 /**
  * @typedef {object} Storage
- * @property {() => Promise<BookRepository>} createEmptyRepository
+ * @property {() => Promise<import('../src/container.js').Repositories>} createEmptyRepositories
  * @property {() => Promise<void>} close
  */
 
@@ -31,7 +32,9 @@ const UNKNOWN_ID = '00000000-0000-4000-8000-000000000000';
 
 /** @returns {Promise<Storage>} */
 const openInMemoryStorage = async () => ({
-  createEmptyRepository: async () => new InMemoryBookRepository(),
+  createEmptyRepositories: async () => ({
+    bookRepository: new InMemoryBookRepository(), userRepository: new InMemoryUserRepository(),
+  }),
   close: async () => {},
 });
 
@@ -55,12 +58,14 @@ const openPostgresStorage = async () => {
   }
   // PGlite accepts a single connection.
   const sequelize = createDatabase(url, process.env.TEST_DATABASE_URL ? undefined : { max: 1 });
-  const repository = new SequelizeBookRepository(sequelize);
-  await sequelize.sync();
+  const repositories = {
+    bookRepository: new SequelizeBookRepository(sequelize), userRepository: new SequelizeUserRepository(sequelize),
+  };
+  await prepareSchema(sequelize);
   return {
-    createEmptyRepository: async () => {
+    createEmptyRepositories: async () => {
       await sequelize.truncate({ cascade: true });
-      return repository;
+      return repositories;
     },
     close: async () => {
       await sequelize.close();
@@ -83,6 +88,8 @@ const describeBooksApi = (storageName, openStorage) => describe(`Books API (${st
   let baseUrl;
   /** @type {string} */
   let authorization;
+  /** @type {string} */
+  let userId;
 
   /**
    * @param {string} method
@@ -107,14 +114,15 @@ const describeBooksApi = (storageName, openStorage) => describe(`Books API (${st
   });
   beforeEach(async () => {
     server?.close();
-    const bookRepository = await storage.createEmptyRepository();
+    const repositories = await storage.createEmptyRepositories();
+    const user = await repositories.userRepository.create({ username: 'member', passwordHash: '-', role: 'member' });
+    userId = user.id;
     const container = createContainer({
-      bookRepository,
-      userRepository: new InMemoryUserRepository(),
+      ...repositories,
       jwt: { secret: 'test-secret'.repeat(3), expiresIn: 60 },
       logger: new Logger([]),
     });
-    authorization = `Bearer ${await container.tokenService.issue(UNKNOWN_ID)}`;
+    authorization = `Bearer ${await container.tokenService.issue(userId)}`;
     server = createApp(container).listen(0);
     await new Promise((resolve) => server.once('listening', resolve));
     const { port } = /** @type {import('node:net').AddressInfo} */ (server.address());
@@ -133,7 +141,7 @@ const describeBooksApi = (storageName, openStorage) => describe(`Books API (${st
       assert.equal(res.headers.get('location'), `/api/v1/books/${res.body.id}`);
       assert.equal(res.body.recommendedAge, undefined);
       assert.deepEqual({ ...res.body, id: undefined, createdAt: undefined, updatedAt: undefined },
-        { ...adultBook, id: undefined, createdAt: undefined, updatedAt: undefined });
+        { ...adultBook, ownerId: userId, id: undefined, createdAt: undefined, updatedAt: undefined });
     });
 
     it('creates a child book with recommendedAge', async () => {

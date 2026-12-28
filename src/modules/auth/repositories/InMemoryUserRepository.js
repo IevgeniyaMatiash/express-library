@@ -12,6 +12,11 @@ class InMemoryUserRepository extends UserRepository {
   /** @type {Map<string, User>} */
   #users = new Map();
 
+  /** @override @param {string} id @returns {Promise<User | null>} */
+  async findById(id) {
+    return [...this.#users.values()].find((user) => user.id === id) ?? null;
+  }
+
   /** @override @param {string} username @returns {Promise<User | null>} */
   async findByUsername(username) {
     return this.#users.get(username) ?? null;
@@ -23,6 +28,18 @@ class InMemoryUserRepository extends UserRepository {
       throw new ConflictError();
     }
     const user = { id: randomUUID(), ...data };
+    this.#users.set(user.username, user);
+    return user;
+  }
+
+  /**
+   * @override
+   * @param {string} id
+   * @param {import('../auth.types.js').UserRoleValue} role
+   * @returns {Promise<User>}
+   */
+  async updateRole(id, role) {
+    const user = { ...(await this.findById(id)), role };
     this.#users.set(user.username, user);
     return user;
   }

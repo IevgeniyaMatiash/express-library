@@ -18,6 +18,8 @@ const book = { title: 'Dune', genres: ['Science fiction'], targetAudience: 'adul
  */
 const problem = (status, title, detail) => ({ type: 'about:blank', title, status, detail });
 
+const USER_ID = '00000000-0000-4000-8000-000000000000';
+
 describe('Database errors', () => {
   /** @type {PGlite} */
   let db;
@@ -47,7 +49,7 @@ describe('Database errors', () => {
     await socketServer.start();
     sequelize = createDatabase(`postgres://postgres:postgres@${socketServer.getServerConn()}/postgres`, { max: 1 });
     const container = buildContainer(sequelize);
-    authorization = `Bearer ${await container.tokenService.issue('00000000-0000-4000-8000-000000000000')}`;
+    authorization = `Bearer ${await container.tokenService.issue(USER_ID)}`;
     server = createApp(container).listen(0);
     await new Promise((resolve) => server.once('listening', resolve));
     const { port } = /** @type {import('node:net').AddressInfo} */ (server.address());
@@ -56,6 +58,7 @@ describe('Database errors', () => {
   beforeEach(async () => {
     logged = [];
     await sequelize.sync({ force: true });
+    await sequelize.models.User.create({ id: USER_ID, username: 'member', passwordHash: '-' });
   });
   after(async () => {
     server?.close();
