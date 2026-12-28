@@ -1,31 +1,48 @@
 import {
+  AuthController, AuthService, SequelizeUserRepository, TokenService,
+} from './modules/auth/index.js';
+import {
   BookService, BookController, SequelizeBookRepository,
 } from './modules/books/index.js';
 
 /** @typedef {import('./modules/books/repositories/BookRepository.js').default} BookRepository */
+/** @typedef {import('./modules/auth/repositories/UserRepository.js').default} UserRepository */
+/** @typedef {import('./logging/index.js').Logger} Logger */
+/** @typedef {{ bookRepository: BookRepository, userRepository: UserRepository }} Repositories */
 
 /**
  * @typedef {object} Container
- * @property {BookRepository} bookRepository
- * @property {import('./modules/books/book.service.js').default} bookService
+ * @property {import('./modules/auth/auth.controller.js').default} authController
  * @property {import('./modules/books/book.controller.js').default} bookController
+ * @property {TokenService} tokenService
+ * @property {Logger} logger
  */
 
 /**
  * Composition root: the only place that knows which concrete implementations
- * are used. Pass bookRepository to use another storage (e.g. in tests).
+ * are used. Pass repositories to use another storage (e.g. in tests).
  *
- * @param {{ sequelize: import('sequelize').Sequelize } | { bookRepository: BookRepository }} deps
+ * @param {({ sequelize: import('sequelize').Sequelize } | Repositories)
+ *   & { jwt: { secret: string, expiresIn: number }, logger: Logger }} deps
  * @returns {Container}
  */
 function createContainer(deps) {
-  const bookRepository = 'bookRepository' in deps
-    ? deps.bookRepository
-    : new SequelizeBookRepository(deps.sequelize);
+  const { bookRepository, userRepository } = 'sequelize' in deps
+    ? {
+      bookRepository: new SequelizeBookRepository(deps.sequelize),
+      userRepository: new SequelizeUserRepository(deps.sequelize),
+    }
+    : deps;
+  const tokenService = new TokenService(deps.jwt);
+  const authService = new AuthService({ userRepository, tokenService });
   const bookService = new BookService({ bookRepository });
-  const bookController = new BookController({ bookService });
 
-  return { bookRepository, bookService, bookController };
+  return {
+    authController: new AuthController({ authService }),
+    bookController: new BookController({ bookService }),
+    tokenService,
+    logger: deps.logger,
+  };
 }
 
 export default createContainer;

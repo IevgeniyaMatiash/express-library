@@ -1,7 +1,8 @@
 import { TargetAudience } from '../../constants/targetAudience.js';
 import { ReadingStatus } from '../../constants/readingStatus.js';
 import { ValidationError } from '../../errors/index.js';
-import { validateBook, isPlainObject } from './book.validator.js';
+import isPlainObject from '../../utils/isPlainObject.js';
+import { validateBook } from './book.validator.js';
 
 /** @typedef {import('./book.types.js').Book} Book */
 /** @typedef {import('./book.types.js').BookData} BookData */

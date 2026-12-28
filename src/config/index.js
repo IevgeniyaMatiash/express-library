@@ -9,6 +9,17 @@ const config = Object.freeze({
   port: Number(process.env.PORT) || 3000,
   apiPrefix: '/api/v1',
   databaseUrl: process.env.DATABASE_URL,
+  jwt: Object.freeze({
+    secret: process.env.JWT_SECRET ?? '',
+    expiresIn: Number(process.env.JWT_EXPIRES_IN || 3600),
+  }),
+  // DD_* are the variable names that Datadog's own tools use.
+  datadog: Object.freeze({
+    apiKey: process.env.DD_API_KEY,
+    site: process.env.DD_SITE || 'datadoghq.com',
+    service: process.env.DD_SERVICE || 'express-library',
+    env: process.env.DD_ENV,
+  }),
 });
 
 export default config;

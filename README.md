@@ -8,7 +8,7 @@ Requires Node.js 26 LTS or newer.
 
 ```bash
 npm install
-cp .env.example .env    # database connection settings
+cp .env.example .env    # settings; then fill in JWT_SECRET (the file says how)
 docker compose up -d    # PostgreSQL (or point DATABASE_URL at your own server)
 npm start        # http://localhost:3000 (override with PORT)
 npm run dev      # restart on file changes
@@ -21,7 +21,10 @@ Books are stored in PostgreSQL through the [Sequelize](https://sequelize.org) OR
 | Variable            | Meaning                                                                       |
 |---------------------|-------------------------------------------------------------------------------|
 | `DATABASE_URL`      | required, `postgres://user:password@host:port/database`                       |
+| `JWT_SECRET`        | required, at least 32 random characters; whoever knows it can log in as anyone |
+| `JWT_EXPIRES_IN`    | optional, token lifetime in seconds, default 3600                             |
 | `PORT`              | optional, default 3000                                                        |
+| `DD_API_KEY`        | optional, sends the logs to Datadog as well (see [Logging](#logging))         |
 | `TEST_DATABASE_URL` | optional, server for the API tests — **its library tables are emptied**       |
 
 Variables come from the environment or from `.env` in the working directory. Missing tables are
@@ -31,6 +34,7 @@ Create the database with a UTF-8 locale (the PostgreSQL default), otherwise non-
 | Table          | Columns                                                                                                    |
 |----------------|------------------------------------------------------------------------------------------------------------|
 | `books`        | `id`, `title`, `reading_status`, `target_audience`, `recommended_age`, `is_in_library`, `created_at`, `updated_at` |
+| `users`        | `id`, `username`, `password_hash`, `created_at`, `updated_at`                                               |
 | `authors`      | `id`, `first_name`, `last_name`                                                                            |
 | `book_authors` | `book_id`, `author_id`                                                                                     |
 | `genres`       | `id`, `name`                                                                                               |
@@ -69,12 +73,33 @@ sign it once there, because macOS refuses to run unsigned arm64 programs:
 chmod +x express-library
 codesign --force --sign - express-library
 export DATABASE_URL=postgres://user:password@host:5432/library   # or a .env file in this folder
+export JWT_SECRET=...           # at least 32 random characters, e.g. from: openssl rand -hex 32
 ./express-library               # http://localhost:3000
 PORT=8080 ./express-library     # another port
 ```
 
 If macOS blocks a downloaded copy, run `xattr -d com.apple.quarantine express-library`.
 `npm run clean`, `assemble` and `build` delete `build/`, including this executable.
+
+## Authentication — `/api/v1/auth`
+
+Every `/api/v1/books` request needs a [JSON Web Token](https://jwt.io); `/health` and the two routes below do not.
+
+| Method | Path        | Description                                                  | Success |
+|--------|-------------|--------------------------------------------------------------|---------|
+| POST   | `/register` | Create a user, returns `id` and `username`                   | 201     |
+| POST   | `/login`    | Returns `{ "accessToken", "tokenType": "Bearer", "expiresIn" }` | 200  |
+
+Both take `{ "username": "reader", "password": "correct horse" }`: a username of 3–50 Latin letters,
+digits, `.`, `_` or `-` (case-insensitive) and a password of 8–128 characters. Send the token with each request:
+
+```bash
+curl http://localhost:3000/api/v1/books -H "Authorization: Bearer $TOKEN"
+```
+
+Tokens are signed with HS256 and expire after `JWT_EXPIRES_IN` seconds; then log in again. A token cannot
+be revoked earlier, except all at once by changing `JWT_SECRET`. Passwords are stored as salted scrypt hashes.
+All users have the same rights and share one library, and anyone who can reach the API can register.
 
 ## Books — `/api/v1/books`
 
@@ -124,8 +149,9 @@ Errors are `application/problem+json` ([RFC 9457](https://www.rfc-editor.org/rfc
 | Status | When                                                                          |
 |--------|-------------------------------------------------------------------------------|
 | 400    | Invalid payload, query or `id` format; malformed JSON or URL                  |
+| 401    | Missing, invalid or expired token; wrong username or password                 |
 | 404    | No such book or route                                                         |
-| 409    | Conflict with stored data (unique or foreign key) or with a concurrent request |
+| 409    | Username taken; conflict with stored data or with a concurrent request        |
 | 413    | Request body too large (over 100 KB)                                          |
 | 415    | Unsupported content encoding or charset                                       |
 | 422    | The payload passed validation, but the database rejected its values           |
@@ -133,6 +159,33 @@ Errors are `application/problem+json` ([RFC 9457](https://www.rfc-editor.org/rfc
 | 503    | Database unreachable, overloaded or not answering; try again later            |
 
 With PATCH, changing `targetAudience` away from `child` drops `recommendedAge` automatically.
+
+## Logging
+
+Each request is logged to the console as one line of JSON when its response ends; the errors behind
+500 and 503 responses are logged with their causes. Both carry the request id that the client receives in `X-Request-Id`:
+
+```json
+{"timestamp":"2026-01-01T12:00:00.000Z","level":"info","message":"GET /api/v1/books 200 12ms","http":{"method":"GET","url":"/api/v1/books","status_code":200,"request_id":"…"},"duration":12000000,"network":{"client":{"ip":"::1"}},"usr":{"id":"…"}}
+```
+
+`level` is `info`, `warn` (4xx, aborted by the client) or `error` (5xx); `duration` is in nanoseconds.
+Request headers and bodies are never logged, so tokens and passwords stay out of the logs.
+
+### Datadog
+
+Set `DD_API_KEY` to send the same entries to [Datadog](https://www.datadoghq.com) Logs, with no agent to install:
+
+| Variable     | Meaning                                                                          |
+|--------------|----------------------------------------------------------------------------------|
+| `DD_API_KEY` | API key (Organization Settings → API Keys)                                       |
+| `DD_SITE`    | site of your account, default `datadoghq.com`; e.g. `datadoghq.eu`, `us5.datadoghq.com` |
+| `DD_SERVICE` | service name, default `express-library`                                          |
+| `DD_ENV`     | optional environment tag, e.g. `production`                                      |
+
+Entries are sent in the background every 2 seconds and on shutdown. If Datadog is unreachable, the newest
+1000 entries are kept and retried; the API keeps working. For another service, add a transport in `src/logging/`.
+The entries include client IP addresses and user ids.
 
 ## Architecture
 
@@ -145,7 +198,10 @@ src/
   database/           PostgreSQL connection (Sequelize), database error → AppError translation
   constants/          shared enums (TargetAudience, ReadingStatus)
   errors/             AppError hierarchy (NotFoundError, ValidationError, ConflictError, ...)
-  middleware/         404 and central error handler
+  logging/            Logger and its transports (console, Datadog)
+  middleware/         request logger, JWT check, 404 and central error handler
+  utils/              small shared helpers
+  modules/auth/       registration, login, JWT issuing and checking, users table
   modules/books/
     book.routes.js      URL → controller mapping
     book.controller.js  HTTP in/out only

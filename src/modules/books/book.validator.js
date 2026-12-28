@@ -1,6 +1,7 @@
 import { TargetAudience, TARGET_AUDIENCES, isTargetAudience } from '../../constants/targetAudience.js';
 import { READING_STATUSES, isReadingStatus } from '../../constants/readingStatus.js';
 import { ValidationError } from '../../errors/index.js';
+import isPlainObject from '../../utils/isPlainObject.js';
 
 /** @typedef {import('./book.types.js').BookData} BookData */
 /** @typedef {import('./book.types.js').BookFilter} BookFilter */
@@ -21,14 +22,6 @@ const MAX_LIST_LENGTH = 20;
 const MAX_STRING_LENGTH = 255;
 const MIN_RECOMMENDED_AGE = 0;
 const MAX_RECOMMENDED_AGE = 18;
-
-/**
- * @param {unknown} value
- * @returns {value is Record<string, unknown>}
- */
-function isPlainObject(value) {
-  return value !== null && typeof value === 'object' && !Array.isArray(value);
-}
 
 /**
  * @param {unknown} value
@@ -314,5 +307,5 @@ function validateRequiredTitleFilter(query = {}) {
 }
 
 export {
-  validateBook, validateBookFilter, validateRequiredTitleFilter, isPlainObject,
+  validateBook, validateBookFilter, validateRequiredTitleFilter,
 };

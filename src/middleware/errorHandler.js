@@ -46,23 +46,35 @@ function sendProblem(res, status, detail, errors = undefined) {
 }
 
 /**
- * Central error handler. Express recognises error handlers by their 4-argument signature.
- * @type {import('express').ErrorRequestHandler}
+ * Central error handler.
+ *
+ * @param {import('../logging/index.js').Logger} logger
+ * @returns {import('express').ErrorRequestHandler}
  */
-function errorHandler(err, req, res, _next) {
-  if (err instanceof AppError) {
-    if (err.statusCode >= 500) {
-      console.error(err);
+function createErrorHandler(logger) {
+  // Express recognises error handlers by their 4-argument signature.
+  return (err, req, res, _next) => {
+    const logError = () => logger.error(`${req.method} ${req.originalUrl} failed`, err, {
+      http: { request_id: res.locals.requestId },
+    });
+
+    if (err instanceof AppError) {
+      if (err.statusCode >= 500) {
+        logError();
+      }
+      if (err.statusCode === 401) {
+        res.set('WWW-Authenticate', 'Bearer');
+      }
+      return sendProblem(res, err.statusCode, err.message, err.details);
     }
-    return sendProblem(res, err.statusCode, err.message, err.details);
-  }
 
-  if (isHttpClientError(err)) {
-    return sendProblem(res, err.status, clientErrorMessage(err));
-  }
+    if (isHttpClientError(err)) {
+      return sendProblem(res, err.status, clientErrorMessage(err));
+    }
 
-  console.error(err);
-  return sendProblem(res, 500, 'An unexpected error occurred');
+    logError();
+    return sendProblem(res, 500, 'An unexpected error occurred');
+  };
 }
 
-export default errorHandler;
+export default createErrorHandler;

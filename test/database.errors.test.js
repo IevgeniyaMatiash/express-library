@@ -1,4 +1,4 @@
-import { describe, it, before, after, beforeEach, afterEach, mock } from 'node:test';
+import { describe, it, before, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { PGlite } from '@electric-sql/pglite';
 import { PGLiteSocketServer } from '@electric-sql/pglite-socket';
@@ -6,6 +6,7 @@ import { DatabaseError } from 'sequelize';
 import createApp from '../src/app.js';
 import createContainer from '../src/container.js';
 import createDatabase from '../src/database/index.js';
+import { Logger } from '../src/logging/index.js';
 import translateErrors from '../src/database/translateErrors.js';
 
 const book = { title: 'Dune', genres: ['Science fiction'], targetAudience: 'adult' };
@@ -28,22 +29,34 @@ describe('Database errors', () => {
   let server;
   /** @type {string} */
   let booksUrl;
+  /** @type {string} */
+  let authorization;
+  /** @type {import('../src/logging/Logger.js').LogEntry[]} */
+  let logged = [];
+
+  /** @param {import('sequelize').Sequelize} database */
+  const buildContainer = (database) => createContainer({
+    sequelize: database,
+    jwt: { secret: 'test-secret'.repeat(3), expiresIn: 60 },
+    logger: new Logger([{ write: (entry) => logged.push(entry) }]),
+  });
 
   before(async () => {
     db = await PGlite.create();
     socketServer = new PGLiteSocketServer({ db, port: 0, host: '127.0.0.1' });
     await socketServer.start();
     sequelize = createDatabase(`postgres://postgres:postgres@${socketServer.getServerConn()}/postgres`, { max: 1 });
-    server = createApp(createContainer({ sequelize })).listen(0);
+    const container = buildContainer(sequelize);
+    authorization = `Bearer ${await container.tokenService.issue('00000000-0000-4000-8000-000000000000')}`;
+    server = createApp(container).listen(0);
     await new Promise((resolve) => server.once('listening', resolve));
     const { port } = /** @type {import('node:net').AddressInfo} */ (server.address());
     booksUrl = `http://localhost:${port}/api/v1/books`;
   });
   beforeEach(async () => {
-    mock.method(console, 'error', () => {});
+    logged = [];
     await sequelize.sync({ force: true });
   });
-  afterEach(() => mock.restoreAll());
   after(async () => {
     server?.close();
     await sequelize?.close();
@@ -53,7 +66,7 @@ describe('Database errors', () => {
 
   const post = async () => {
     const res = await fetch(booksUrl, {
-      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(book),
+      method: 'POST', headers: { Authorization: authorization, 'Content-Type': 'application/json' }, body: JSON.stringify(book),
     });
     return { status: res.status, body: /** @type {any} */ (await res.json()) };
   };
@@ -74,23 +87,23 @@ describe('Database errors', () => {
 
   it('keeps 500 for unexpected errors such as a missing table, without leaking details', async () => {
     await sequelize.query('DROP TABLE book_genres');
-    const res = await fetch(booksUrl);
+    const res = await fetch(booksUrl, { headers: { Authorization: authorization } });
     assert.equal(res.status, 500);
     assert.deepEqual(await res.json(), problem(500, 'Internal Server Error', 'An unexpected error occurred'));
   });
 
   it('returns 503 and logs the cause when the database is unreachable', async () => {
     const offline = createDatabase('postgres://nobody@127.0.0.1:1/none');
-    const offlineServer = createApp(createContainer({ sequelize: offline })).listen(0);
+    const offlineServer = createApp(buildContainer(offline)).listen(0);
     await new Promise((resolve) => offlineServer.once('listening', resolve));
     const { port } = /** @type {import('node:net').AddressInfo} */ (offlineServer.address());
-    const log = mock.method(console, 'error', () => {});
-    const res = await fetch(`http://localhost:${port}/api/v1/books`);
+    const res = await fetch(`http://localhost:${port}/api/v1/books`, { headers: { Authorization: authorization } });
     offlineServer.close();
     await offline.close();
     assert.equal(res.status, 503);
     assert.deepEqual(await res.json(), problem(503, 'Service Unavailable', 'Service temporarily unavailable'));
-    assert.ok(log.mock.calls[0].arguments[0].cause);
+    const { error } = /** @type {any} */ (logged.find(({ level }) => level === 'error'));
+    assert.match(error.stack, /Caused by: .*ECONNREFUSED/s);
   });
 
   /** @type {Array<[string, number | undefined]>} */

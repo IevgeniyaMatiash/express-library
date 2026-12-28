@@ -5,6 +5,8 @@ import { PGLiteSocketServer } from '@electric-sql/pglite-socket';
 import createApp from '../src/app.js';
 import createContainer from '../src/container.js';
 import createDatabase from '../src/database/index.js';
+import { Logger } from '../src/logging/index.js';
+import { InMemoryUserRepository } from '../src/modules/auth/index.js';
 import { BookBuilder, InMemoryBookRepository, SequelizeBookRepository } from '../src/modules/books/index.js';
 
 /** @typedef {import('../src/modules/books/index.js').BookRepository} BookRepository */
@@ -79,6 +81,8 @@ const describeBooksApi = (storageName, openStorage) => describe(`Books API (${st
   let server;
   /** @type {string} */
   let baseUrl;
+  /** @type {string} */
+  let authorization;
 
   /**
    * @param {string} method
@@ -89,7 +93,7 @@ const describeBooksApi = (storageName, openStorage) => describe(`Books API (${st
   const request = async (method, path, body) => {
     const res = await fetch(`${baseUrl}${path}`, {
       method,
-      headers: body === undefined ? {} : { 'Content-Type': 'application/json' },
+      headers: { Authorization: authorization, ...(body !== undefined && { 'Content-Type': 'application/json' }) },
       body: body === undefined ? undefined : JSON.stringify(body),
     });
     const text = await res.text();
@@ -104,7 +108,14 @@ const describeBooksApi = (storageName, openStorage) => describe(`Books API (${st
   beforeEach(async () => {
     server?.close();
     const bookRepository = await storage.createEmptyRepository();
-    server = createApp(createContainer({ bookRepository })).listen(0);
+    const container = createContainer({
+      bookRepository,
+      userRepository: new InMemoryUserRepository(),
+      jwt: { secret: 'test-secret'.repeat(3), expiresIn: 60 },
+      logger: new Logger([]),
+    });
+    authorization = `Bearer ${await container.tokenService.issue(UNKNOWN_ID)}`;
+    server = createApp(container).listen(0);
     await new Promise((resolve) => server.once('listening', resolve));
     const { port } = /** @type {import('node:net').AddressInfo} */ (server.address());
     baseUrl = `http://localhost:${port}`;
@@ -191,7 +202,7 @@ const describeBooksApi = (storageName, openStorage) => describe(`Books API (${st
 
     it('rejects malformed JSON', async () => {
       const res = await fetch(`${baseUrl}/api/v1/books`, {
-        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{bad',
+        method: 'POST', headers: { Authorization: authorization, 'Content-Type': 'application/json' }, body: '{bad',
       });
       assert.equal(res.status, 400);
     });
@@ -355,7 +366,7 @@ const describeBooksApi = (storageName, openStorage) => describe(`Books API (${st
     for (const [name, headers] of unsupported) {
       it(`returns 415 for an unsupported ${name}`, async () => {
         const res = await fetch(`${baseUrl}/api/v1/books`, {
-          method: 'POST', headers, body: JSON.stringify(adultBook),
+          method: 'POST', headers: { Authorization: authorization, ...headers }, body: JSON.stringify(adultBook),
         });
         assert.equal(res.status, 415);
         assert.equal(typeof (/** @type {any} */ (await res.json())).detail, 'string');
