@@ -32,6 +32,9 @@ function clientErrorMessage(err) {
  */
 function errorHandler(err, req, res, _next) {
   if (err instanceof AppError) {
+    if (err.statusCode >= 500) {
+      console.error(err);
+    }
     return res.status(err.statusCode).json({
       error: { message: err.message, ...(err.details && { details: err.details }) },
     });

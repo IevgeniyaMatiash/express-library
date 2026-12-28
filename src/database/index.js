@@ -14,7 +14,9 @@ function createDatabase(databaseUrl, pool = undefined) {
     // Passed explicitly so the bundler can see it (needed by the macOS executable).
     dialectModule: pg,
     logging: false,
-    ...(pool && { pool }),
+    // Fail fast when the database does not answer, instead of leaving requests hanging.
+    dialectOptions: { connectionTimeoutMillis: 5000 },
+    pool: { acquire: 10000, ...pool },
   });
 }
 

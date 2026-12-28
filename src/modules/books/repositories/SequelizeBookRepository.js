@@ -1,4 +1,5 @@
 import { col, fn, Op, where } from 'sequelize';
+import translateErrors from '../../../database/translateErrors.js';
 import BookRepository from './BookRepository.js';
 import defineBookModels from './book.models.js';
 
@@ -42,7 +43,8 @@ const toBookRow = ({ authors: _authors, genres: _genres, ...columns }) => ({
 const equalsText = (expression, value) => where(fn('lower', expression), Op.eq, fn('lower', value.trim()));
 
 /**
- * Stores books in PostgreSQL through the Sequelize ORM.
+ * Stores books in PostgreSQL through the Sequelize ORM. Expected database
+ * failures are thrown as AppErrors (see translateErrors).
  *
  * @extends BookRepository
  */
@@ -68,19 +70,18 @@ class SequelizeBookRepository extends BookRepository {
   /** @override @param {BookFilter} [filter] @returns {Promise<Book[]>} */
   async findAll(filter = {}) {
     // Matching first and loading second, so a book found by one author still lists all of them.
-    const ids = await this.#findMatchingIds(filter);
-    return this.#load(ids);
+    return translateErrors(async () => this.#load(await this.#findMatchingIds(filter)));
   }
 
   /** @override @param {string} id @returns {Promise<Book | null>} */
   async findById(id) {
-    const [book] = await this.#load([id]);
+    const [book] = await translateErrors(() => this.#load([id]));
     return book ?? null;
   }
 
   /** @override @param {BookData} data @returns {Promise<Book>} */
   async create(data) {
-    return this.#sequelize.transaction(async (transaction) => {
+    return this.#inTransaction(async (transaction) => {
       const row = await this.#models.Book.create(toBookRow(data), { transaction });
       const id = /** @type {string} */ (row.get('id'));
       await this.#link(id, data, transaction);
@@ -92,7 +93,7 @@ class SequelizeBookRepository extends BookRepository {
   /** @override @param {string} id @param {BookData} data @returns {Promise<Book | null>} */
   async replace(id, data) {
     const { Book, BookAuthor, BookGenre } = this.#models;
-    return this.#sequelize.transaction(async (transaction) => {
+    return this.#inTransaction(async (transaction) => {
       const [updatedCount] = await Book.update(toBookRow(data), { where: { id }, transaction });
       if (updatedCount === 0) {
         return null;
@@ -107,16 +108,25 @@ class SequelizeBookRepository extends BookRepository {
 
   /** @override @param {string} id @returns {Promise<boolean>} */
   async delete(id) {
-    return (await this.#models.Book.destroy({ where: { id } })) > 0;
+    return translateErrors(async () => (await this.#models.Book.destroy({ where: { id } })) > 0);
   }
 
   /** @override @param {BookFilter} filter @returns {Promise<number>} */
   async deleteMany(filter) {
-    return this.#sequelize.transaction(async (transaction) => {
+    return this.#inTransaction(async (transaction) => {
       // Locks the matches, so a concurrent edit cannot make this delete a book that no longer matches.
       const ids = await this.#findMatchingIds(filter, transaction);
       return this.#models.Book.destroy({ where: { id: ids }, transaction });
     });
+  }
+
+  /**
+   * @template T
+   * @param {(transaction: Transaction) => Promise<T>} operation - rolled back if it throws
+   * @returns {Promise<T>}
+   */
+  async #inTransaction(operation) {
+    return translateErrors(() => this.#sequelize.transaction(operation));
   }
 
   /**

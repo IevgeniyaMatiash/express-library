@@ -114,8 +114,12 @@ Errors use `{ "error": { "message": "...", "details": ["..."] } }`.
 |--------|-------------------------------------------------------------------------------|
 | 400    | Invalid payload, query or `id` format; malformed JSON or URL                  |
 | 404    | No such book or route                                                         |
+| 409    | Conflict with stored data (unique or foreign key) or with a concurrent request |
 | 413    | Request body too large (over 100 KB)                                          |
 | 415    | Unsupported content encoding or charset                                       |
+| 422    | The payload passed validation, but the database rejected its values           |
+| 500    | Unexpected error (a bug)                                                      |
+| 503    | Database unreachable, overloaded or not answering; try again later            |
 
 With PATCH, changing `targetAudience` away from `child` drops `recommendedAge` automatically.
 
@@ -127,9 +131,9 @@ src/
   app.js              builds the Express app from injected dependencies
   container.js        composition root — wires concrete implementations
   config/             configuration from environment
-  database/           PostgreSQL connection (Sequelize)
+  database/           PostgreSQL connection (Sequelize), database error → AppError translation
   constants/          shared enums (TargetAudience, ReadingStatus)
-  errors/             AppError hierarchy (NotFoundError, ValidationError)
+  errors/             AppError hierarchy (NotFoundError, ValidationError, ConflictError, ...)
   middleware/         404 and central error handler
   modules/books/
     book.routes.js      URL → controller mapping
