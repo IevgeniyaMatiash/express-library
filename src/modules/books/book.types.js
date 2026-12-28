@@ -4,17 +4,24 @@
  */
 
 /** @typedef {import('../../constants/targetAudience.js').TargetAudienceValue} TargetAudienceValue */
+/** @typedef {import('../../constants/readingStatus.js').ReadingStatusValue} ReadingStatusValue */
+
+/**
+ * @typedef {object} BookAuthor
+ * @property {string} [firstName] - absent for single-name authors (e.g. Homer)
+ * @property {string} lastName
+ */
 
 /**
  * Book fields a client can set.
  * @typedef {object} BookData
- * @property {string} name
- * @property {string} [author]
- * @property {string} genre
+ * @property {string} title
+ * @property {BookAuthor[]} authors - empty if unknown
+ * @property {string[]} genres - at least one
+ * @property {ReadingStatusValue} readingStatus - "wantToRead" if not sent
  * @property {TargetAudienceValue} targetAudience
  * @property {number} [recommendedAge] - only allowed for child books
  * @property {boolean} isInLibrary - whether the book is physically in the library (false if not sent)
- * @property {boolean} isRead - whether the book has been read (false if not sent)
  */
 
 /**
@@ -26,10 +33,10 @@
  * List filters. Every given field must match (AND). Text fields are compared
  * case-insensitively, ignoring surrounding whitespace.
  * @typedef {object} BookFilter
- * @property {string} [name]
- * @property {string} [author] - books without an author never match
- * @property {string} [genre]
- * @property {boolean} [isRead]
+ * @property {string} [title]
+ * @property {string} [author] - full name ("First Last") of any of the book's authors
+ * @property {string} [genre] - any of the book's genres
+ * @property {ReadingStatusValue} [readingStatus]
  * @property {boolean} [isInLibrary]
  */
 
@@ -37,13 +44,13 @@
  * Public API representation of a book.
  * @typedef {object} BookResponse
  * @property {string} id
- * @property {string} name
- * @property {string} [author]
- * @property {string} genre
+ * @property {string} title
+ * @property {BookAuthor[]} authors
+ * @property {string[]} genres
+ * @property {ReadingStatusValue} readingStatus
  * @property {TargetAudienceValue} targetAudience
  * @property {number} [recommendedAge]
  * @property {boolean} isInLibrary
- * @property {boolean} isRead
  * @property {Date} createdAt
  * @property {Date} updatedAt
  */

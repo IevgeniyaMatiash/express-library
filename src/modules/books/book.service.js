@@ -1,6 +1,6 @@
 import { NotFoundError, ValidationError } from '../../errors/index.js';
 import BookBuilder from './book.builder.js';
-import { validateBookFilter, validateRequiredNameFilter } from './book.validator.js';
+import { validateBookFilter, validateRequiredTitleFilter } from './book.validator.js';
 
 /** @typedef {import('./book.types.js').Book} Book */
 /** @typedef {import('./repositories/BookRepository.js').default} BookRepository */
@@ -18,8 +18,8 @@ class BookService {
   }
 
   /**
-   * Lists books; supports ?name=, ?author=, ?genre= (case-insensitive) and
-   * ?isRead=, ?isInLibrary= (true/false), all combinable; returns every match.
+   * Lists books; supports ?title=, ?author=, ?genre= (case-insensitive),
+   * ?readingStatus= and ?isInLibrary= (true/false), all combinable; returns every match.
    * @param {Record<string, unknown>} [query] - raw query string parameters
    * @returns {Promise<Book[]>}
    * @throws {ValidationError}
@@ -96,19 +96,19 @@ class BookService {
   }
 
   /**
-   * Deletes every book matching ?name= (case-insensitive), narrowed further by
+   * Deletes every book matching ?title= (case-insensitive), narrowed further by
    * any other list filter given — exactly the books GET with the same query
-   * returns. The name parameter is mandatory.
+   * returns. The title parameter is mandatory.
    * @param {Record<string, unknown>} [query] - raw query string parameters
    * @returns {Promise<number>} how many books were deleted
-   * @throws {ValidationError} if "name" is missing, or any parameter is invalid or unknown
+   * @throws {ValidationError} if "title" is missing, or any parameter is invalid or unknown
    * @throws {NotFoundError} if no book matches
    */
-  async deleteByName(query) {
-    const filter = validateRequiredNameFilter(query);
+  async deleteByTitle(query) {
+    const filter = validateRequiredTitleFilter(query);
     const deletedCount = await this.#bookRepository.deleteMany(filter);
     if (deletedCount === 0) {
-      throw new NotFoundError(`No book matches name "${filter.name}"${Object.keys(filter).length > 1 ? ' and the given filters' : ''}`);
+      throw new NotFoundError(`No book matches title "${filter.title}"${Object.keys(filter).length > 1 ? ' and the given filters' : ''}`);
     }
     return deletedCount;
   }

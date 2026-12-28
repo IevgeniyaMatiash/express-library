@@ -1,23 +1,23 @@
 import { TargetAudience, TARGET_AUDIENCES, isTargetAudience } from '../../constants/targetAudience.js';
+import { READING_STATUSES, isReadingStatus } from '../../constants/readingStatus.js';
 import { ValidationError } from '../../errors/index.js';
 
 /** @typedef {import('./book.types.js').BookData} BookData */
 /** @typedef {import('./book.types.js').BookFilter} BookFilter */
+/** @typedef {import('./book.types.js').BookAuthor} BookAuthor */
 
-const REQUIRED_STRING_FIELDS = (['name', 'genre']);
-const OPTIONAL_STRING_FIELDS = (['author']);
-const BOOLEAN_FIELDS = (['isInLibrary', 'isRead']);
 const ALLOWED_FIELDS = Object.freeze([
-  ...REQUIRED_STRING_FIELDS, ...OPTIONAL_STRING_FIELDS, ...BOOLEAN_FIELDS, 'targetAudience', 'recommendedAge',
+  'title', 'authors', 'genres', 'readingStatus', 'targetAudience', 'recommendedAge', 'isInLibrary',
 ]);
+const AUTHOR_FIELDS = Object.freeze(['firstName', 'lastName']);
 
-/** @type {ReadonlyArray<'name' | 'author' | 'genre'>} */
-const STRING_FILTER_FIELDS = Object.freeze(['name', 'author', 'genre']);
-/** @type {ReadonlyArray<'isRead' | 'isInLibrary'>} */
-const BOOLEAN_FILTER_FIELDS = Object.freeze(['isRead', 'isInLibrary']);
+/** @type {ReadonlyArray<'title' | 'author' | 'genre'>} */
+const STRING_FILTER_FIELDS = Object.freeze(['title', 'author', 'genre']);
 /** @type {readonly string[]} */
-const FILTER_FIELDS = Object.freeze([...STRING_FILTER_FIELDS, ...BOOLEAN_FILTER_FIELDS]);
+const FILTER_FIELDS = Object.freeze([...STRING_FILTER_FIELDS, 'readingStatus', 'isInLibrary']);
 
+/** Upper limit for the authors and genres of one book. */
+const MAX_LIST_LENGTH = 20;
 const MAX_STRING_LENGTH = 255;
 const MIN_RECOMMENDED_AGE = 0;
 const MAX_RECOMMENDED_AGE = 18;
@@ -46,9 +46,101 @@ function isNonEmptyString(value) {
 function validateStringField(field, value, errors) {
   if (!isNonEmptyString(value)) {
     errors.push(`"${field}" must be a non-empty string`);
+  } else if (value.includes('\0')) {
+    errors.push(`"${field}" must not contain null characters`);
   } else if (value.trim().length > MAX_STRING_LENGTH) {
     errors.push(`"${field}" must be at most ${MAX_STRING_LENGTH} characters`);
   }
+}
+
+/**
+ * @param {string} field
+ * @param {string[]} texts - comparable text of each item
+ * @param {string[]} errors - collected error messages (mutated)
+ */
+function validateNoDuplicates(field, texts, errors) {
+  if (new Set(texts.map((text) => text.toLowerCase())).size < texts.length) {
+    errors.push(`"${field}" must not contain duplicates`);
+  }
+}
+
+/**
+ * @param {string} field
+ * @param {unknown} value
+ * @param {number} minLength
+ * @param {string[]} errors - collected error messages (mutated)
+ * @returns {value is unknown[]}
+ */
+function validateList(field, value, minLength, errors) {
+  if (Array.isArray(value) && value.length >= minLength && value.length <= MAX_LIST_LENGTH) {
+    return true;
+  }
+  errors.push(`"${field}" must be an array of ${minLength} to ${MAX_LIST_LENGTH} items`);
+  return false;
+}
+
+/**
+ * @param {unknown} authors
+ * @param {string[]} errors - collected error messages (mutated)
+ */
+function validateAuthors(authors, errors) {
+  if (!validateList('authors', authors, 0, errors)) {
+    return;
+  }
+  const errorsBefore = errors.length;
+  authors.forEach((author, index) => {
+    const path = `authors[${index}]`;
+    if (!isPlainObject(author)) {
+      errors.push(`"${path}" must be an object with "lastName" and optional "firstName"`);
+      return;
+    }
+    const unknownFields = Object.keys(author).filter((key) => !AUTHOR_FIELDS.includes(key));
+    if (unknownFields.length > 0) {
+      errors.push(`Unknown field(s) in "${path}": ${unknownFields.join(', ')}`);
+    }
+    validateStringField(`${path}.lastName`, author.lastName, errors);
+    if (author.firstName !== undefined) {
+      validateStringField(`${path}.firstName`, author.firstName, errors);
+    }
+  });
+  if (errors.length === errorsBefore) {
+    const names = normalizeAuthors(authors).map(({ firstName, lastName }) => JSON.stringify([firstName, lastName]));
+    validateNoDuplicates('authors', names, errors);
+  }
+}
+
+/**
+ * @param {unknown} genres
+ * @param {string[]} errors - collected error messages (mutated)
+ */
+function validateGenres(genres, errors) {
+  if (!validateList('genres', genres, 1, errors)) {
+    return;
+  }
+  const errorsBefore = errors.length;
+  genres.forEach((genre, index) => validateStringField(`genres[${index}]`, genre, errors));
+  if (errors.length === errorsBefore) {
+    validateNoDuplicates('genres', normalizeGenres(genres), errors);
+  }
+}
+
+/**
+ * @param {unknown} authors - already validated
+ * @returns {BookAuthor[]} trimmed copies
+ */
+function normalizeAuthors(authors) {
+  return /** @type {BookAuthor[]} */ (authors).map(({ firstName, lastName }) => ({
+    ...(firstName !== undefined && { firstName: firstName.trim() }),
+    lastName: lastName.trim(),
+  }));
+}
+
+/**
+ * @param {unknown} genres - already validated
+ * @returns {string[]} trimmed copy
+ */
+function normalizeGenres(genres) {
+  return /** @type {string[]} */ (genres).map((genre) => genre.trim());
 }
 
 /**
@@ -79,8 +171,8 @@ function validateRecommendedAge(targetAudience, recommendedAge, errors) {
 
 /**
  * Validates a complete book payload and returns a normalised copy.
- * Required: name, genre, targetAudience, isInLibrary, isRead.
- * Optional: author, recommendedAge (child books only).
+ * Required: title, authors (may be empty), genres, readingStatus, targetAudience, isInLibrary.
+ * Optional: recommendedAge (child books only).
  * Throws ValidationError listing every problem found.
  *
  * @param {unknown} payload
@@ -100,24 +192,17 @@ function validateBook(payload) {
     errors.push(`Unknown field(s): ${unknownFields.join(', ')}`);
   }
 
-  for (const field of REQUIRED_STRING_FIELDS) {
-    validateStringField(field, payload[field], errors);
+  const { title, authors, genres, readingStatus, targetAudience, recommendedAge, isInLibrary } = payload;
+
+  validateStringField('title', title, errors);
+  validateAuthors(authors, errors);
+  validateGenres(genres, errors);
+  if (!isReadingStatus(readingStatus)) {
+    errors.push(`"readingStatus" must be one of: ${READING_STATUSES.join(', ')}`);
   }
-
-  for (const field of OPTIONAL_STRING_FIELDS) {
-    if (payload[field] !== undefined) {
-      validateStringField(field, payload[field], errors);
-    }
+  if (typeof isInLibrary !== 'boolean') {
+    errors.push('"isInLibrary" must be a boolean');
   }
-
-  for (const field of BOOLEAN_FIELDS) {
-    if (typeof payload[field] !== 'boolean') {
-      errors.push(`"${field}" must be a boolean`);
-    }
-  }
-
-  const { targetAudience, recommendedAge, author } = payload;
-
   if (!isTargetAudience(targetAudience)) {
     errors.push(`"targetAudience" must be one of: ${TARGET_AUDIENCES.join(', ')}`);
   }
@@ -130,13 +215,13 @@ function validateBook(payload) {
 
   // All fields are validated above; the casts only inform the type checker.
   return {
-    name: /** @type {string} */ (payload.name).trim(),
-    ...(author !== undefined && { author: /** @type {string} */ (author).trim() }),
-    genre: /** @type {string} */ (payload.genre).trim(),
+    title: /** @type {string} */ (title).trim(),
+    authors: normalizeAuthors(authors),
+    genres: normalizeGenres(genres),
+    readingStatus: /** @type {BookData['readingStatus']} */ (readingStatus),
     targetAudience: /** @type {BookData['targetAudience']} */ (targetAudience),
     ...(recommendedAge !== undefined && { recommendedAge: /** @type {number} */ (recommendedAge) }),
-    isInLibrary: /** @type {boolean} */ (payload.isInLibrary),
-    isRead: /** @type {boolean} */ (payload.isRead),
+    isInLibrary: /** @type {boolean} */ (isInLibrary),
   };
 }
 
@@ -156,8 +241,8 @@ function parseBooleanQuery(value) {
 }
 
 /**
- * Validates list filters from the query string, e.g. ?genre=Fantasy&isRead=false.
- * Supported: name, author, genre (text) and isRead, isInLibrary ("true"/"false").
+ * Validates list filters from the query string, e.g. ?genre=Fantasy&readingStatus=read.
+ * Supported: title, author, genre (text), readingStatus and isInLibrary ("true"/"false").
  * Unrelated query parameters are ignored.
  *
  * @param {Record<string, unknown>} [query]
@@ -175,22 +260,24 @@ function validateBookFilter(query = {}) {
     if (value === undefined) {
       continue;
     }
-    if (isNonEmptyString(value)) {
+    // PostgreSQL text cannot hold null characters.
+    if (isNonEmptyString(value) && !value.includes('\0')) {
       filter[field] = value;
     } else {
       errors.push(`Query parameter "${field}" must be a single non-empty string`);
     }
   }
 
-  for (const field of BOOLEAN_FILTER_FIELDS) {
-    if (query[field] === undefined) {
-      continue;
-    }
-    const value = parseBooleanQuery(query[field]);
-    if (value === undefined) {
-      errors.push(`Query parameter "${field}" must be "true" or "false"`);
-    } else {
-      filter[field] = value;
+  const { readingStatus, isInLibrary } = query;
+  if (isReadingStatus(readingStatus)) {
+    filter.readingStatus = readingStatus;
+  } else if (readingStatus !== undefined) {
+    errors.push(`Query parameter "readingStatus" must be one of: ${READING_STATUSES.join(', ')}`);
+  }
+  if (isInLibrary !== undefined) {
+    filter.isInLibrary = parseBooleanQuery(isInLibrary);
+    if (filter.isInLibrary === undefined) {
+      errors.push('Query parameter "isInLibrary" must be "true" or "false"');
     }
   }
 
@@ -201,15 +288,15 @@ function validateBookFilter(query = {}) {
 }
 
 /**
- * Like validateBookFilter, but "name" is mandatory (e.g. for DELETE ?name=),
+ * Like validateBookFilter, but "title" is mandatory (e.g. for DELETE ?title=),
  * so a request without it can never affect every book. Unknown parameters are
  * rejected: ignoring a mistyped filter would match more books than intended.
  *
  * @param {Record<string, unknown>} [query]
- * @returns {BookFilter & { name: string }}
+ * @returns {BookFilter & { title: string }}
  * @throws {ValidationError}
  */
-function validateRequiredNameFilter(query = {}) {
+function validateRequiredTitleFilter(query = {}) {
   /** @type {string[]} */
   const errors = [];
 
@@ -217,15 +304,15 @@ function validateRequiredNameFilter(query = {}) {
   if (unknownParams.length > 0) {
     errors.push(`Unknown query parameter(s): ${unknownParams.join(', ')}`);
   }
-  if (query.name === undefined) {
-    errors.push('Query parameter "name" is required');
+  if (query.title === undefined) {
+    errors.push('Query parameter "title" is required');
   }
   if (errors.length > 0) {
     throw new ValidationError(errors);
   }
-  return /** @type {BookFilter & { name: string }} */ (validateBookFilter(query));
+  return /** @type {BookFilter & { title: string }} */ (validateBookFilter(query));
 }
 
 export {
-  validateBook, validateBookFilter, validateRequiredNameFilter, isPlainObject,
+  validateBook, validateBookFilter, validateRequiredTitleFilter, isPlainObject,
 };

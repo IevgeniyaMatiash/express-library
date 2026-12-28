@@ -21,15 +21,20 @@
   "type": "module",
   "dependencies": {
     "express": "^5.3.0",
-    "mongoose": "^9.13.6"
+    "pg": "^8.23.1",
+    "pg-hstore": "^2.3.4",
+    "sequelize": "^6.37.8"
   },
   "engines": {
     "node": ">=26"
   },
   "devDependencies": {
+    "@electric-sql/pglite": "^0.6.4",
+    "@electric-sql/pglite-socket": "^0.3.5",
     "@eslint/js": "^10.0.1",
     "@types/express": "^5.0.6",
     "@types/node": "^26.6.12",
+    "@types/pg": "^8.23.1",
     "esbuild": "^0.28.2",
     "eslint": "^10.17.0",
     "globals": "^17.15.0",

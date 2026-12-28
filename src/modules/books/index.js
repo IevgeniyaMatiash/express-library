@@ -4,6 +4,7 @@ import BookController from './book.controller.js';
 import createBookRouter from './book.routes.js';
 import BookRepository from './repositories/BookRepository.js';
 import InMemoryBookRepository from './repositories/InMemoryBookRepository.js';
+import SequelizeBookRepository from './repositories/SequelizeBookRepository.js';
 
 export {
   BookBuilder,
@@ -12,4 +13,5 @@ export {
   createBookRouter,
   BookRepository,
   InMemoryBookRepository,
+  SequelizeBookRepository,
 };

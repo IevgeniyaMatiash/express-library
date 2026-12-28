@@ -19,7 +19,7 @@ class BookController {
   }
 
   /**
-   * GET /books[?name=&author=&genre=&isRead=&isInLibrary=] — lists books, optionally filtered.
+   * GET /books[?title=&author=&genre=&readingStatus=&isInLibrary=] — lists books, optionally filtered.
    * @param {import('express').Request} req
    * @param {Response} res
    * @returns {Promise<void>}
@@ -85,13 +85,13 @@ class BookController {
   };
 
   /**
-   * DELETE /books?name=[&other filters] — deletes every matching book.
+   * DELETE /books?title=[&other filters] — deletes every matching book.
    * @param {import('express').Request} req
    * @param {Response} res
    * @returns {Promise<void>}
    */
-  deleteByName = async (req, res) => {
-    await this.#bookService.deleteByName(req.query);
+  deleteByTitle = async (req, res) => {
+    await this.#bookService.deleteByTitle(req.query);
     res.status(204).end();
   };
 }

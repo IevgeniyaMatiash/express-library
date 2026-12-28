@@ -4,27 +4,27 @@ import BookBuilder from '../src/modules/books/book.builder.js';
 import { ValidationError } from '../src/errors/index.js';
 
 const baseBuilder = () => new BookBuilder()
-  .withName('  Matilda ')
-  .withAuthor('Roald Dahl')
-  .withGenre('Fantasy');
+  .withTitle('  Matilda ')
+  .withAuthors([{ firstName: ' Roald ', lastName: 'Dahl' }])
+  .withGenres(['Fantasy ']);
 
 describe('BookBuilder', () => {
   it('builds a child book with recommendedAge, trimming strings', () => {
     assert.deepEqual(baseBuilder().forChildren(8).build(), {
-      name: 'Matilda',
-      author: 'Roald Dahl',
-      genre: 'Fantasy',
+      title: 'Matilda',
+      authors: [{ firstName: 'Roald', lastName: 'Dahl' }],
+      genres: ['Fantasy'],
+      readingStatus: 'wantToRead',
       targetAudience: 'child',
       recommendedAge: 8,
       isInLibrary: false,
-      isRead: false,
     });
   });
 
-  it('defaults isInLibrary and isRead to false', () => {
+  it('defaults isInLibrary to false and readingStatus to wantToRead', () => {
     const book = baseBuilder().forAdults().build();
     assert.equal(book.isInLibrary, false);
-    assert.equal(book.isRead, false);
+    assert.equal(book.readingStatus, 'wantToRead');
   });
 
   it('builds a child book without recommendedAge', () => {
@@ -34,37 +34,37 @@ describe('BookBuilder', () => {
   });
 
   it('builds a book without an author', () => {
-    const book = new BookBuilder().withName('Beowulf').withGenre('Epic').forAdults().build();
-    assert.equal('author' in book, false);
+    const book = new BookBuilder().withTitle('Beowulf').withGenres(['Epic']).forAdults().build();
+    assert.deepEqual(book.authors, []);
   });
 
-  it('requires name, genre and targetAudience', () => {
+  it('requires title, genres and targetAudience', () => {
     assert.throws(
       () => new BookBuilder().build(),
       (err) => err instanceof ValidationError && err.details.length === 3,
     );
   });
 
-  it('sets isInLibrary and isRead explicitly', () => {
-    const book = baseBuilder().forAdults().withIsInLibrary(false).withIsRead(true).build();
-    assert.equal(book.isInLibrary, false);
-    assert.equal(book.isRead, true);
+  it('sets isInLibrary and readingStatus explicitly', () => {
+    const book = baseBuilder().forAdults().withIsInLibrary(true).withReadingStatus('reading').build();
+    assert.equal(book.isInLibrary, true);
+    assert.equal(book.readingStatus, 'reading');
   });
 
-  it('rejects non-boolean isInLibrary / isRead', () => {
+  it('rejects an invalid isInLibrary / readingStatus', () => {
     assert.throws(
-      () => baseBuilder().forAdults().apply({ isRead: 'yes', isInLibrary: 1 }).build(),
+      () => baseBuilder().forAdults().apply({ readingStatus: 'yes', isInLibrary: 1 }).build(),
       (err) => err instanceof ValidationError
-        && err.details.includes('"isRead" must be a boolean')
+        && err.details.includes('"readingStatus" must be one of: read, reading, wantToRead')
         && err.details.includes('"isInLibrary" must be a boolean'),
     );
   });
 
-  it('from() keeps existing isInLibrary / isRead values', () => {
-    const existing = baseBuilder().forAdults().withIsRead(true).withIsInLibrary(false).build();
-    const book = BookBuilder.from(existing).withGenre('Classic').build();
-    assert.equal(book.isRead, true);
-    assert.equal(book.isInLibrary, false);
+  it('from() keeps existing isInLibrary / readingStatus values', () => {
+    const existing = baseBuilder().forAdults().withReadingStatus('read').withIsInLibrary(true).build();
+    const book = BookBuilder.from(existing).withGenres(['Classic']).build();
+    assert.equal(book.readingStatus, 'read');
+    assert.equal(book.isInLibrary, true);
   });
 
   it('builds adult and young adult books without recommendedAge', () => {
@@ -79,7 +79,7 @@ describe('BookBuilder', () => {
   });
 
   it('throws ValidationError for an incomplete book', () => {
-    assert.throws(() => new BookBuilder().withName('Only name').build(), ValidationError);
+    assert.throws(() => new BookBuilder().withTitle('Only title').build(), ValidationError);
   });
 
   it('rejects recommendedAge explicitly set on a non-child book', () => {
@@ -88,9 +88,9 @@ describe('BookBuilder', () => {
 
   it('from() copies only book fields from an existing entity', () => {
     const entity = { id: 'x', createdAt: new Date(), ...baseBuilder().forAdults().build() };
-    const book = BookBuilder.from(entity).withGenre('Classic').build();
+    const book = BookBuilder.from(entity).withGenres(['Classic']).build();
     assert.equal('id' in book, false);
-    assert.equal(book.genre, 'Classic');
+    assert.deepEqual(book.genres, ['Classic']);
   });
 
   it('apply() reports unknown fields at build time', () => {

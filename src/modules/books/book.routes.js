@@ -12,7 +12,7 @@ function createBookRouter(bookController) {
   router.route('/')
     .get(bookController.getAll)
     .post(bookController.create)
-    .delete(bookController.deleteByName);
+    .delete(bookController.deleteByTitle);
 
   router.route('/:id')
     .get(bookController.getById)

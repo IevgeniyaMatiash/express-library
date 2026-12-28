@@ -1,22 +1,80 @@
-import { describe, it, after, beforeEach } from 'node:test';
+import { describe, it, before, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
+import { PGlite } from '@electric-sql/pglite';
+import { PGLiteSocketServer } from '@electric-sql/pglite-socket';
 import createApp from '../src/app.js';
 import createContainer from '../src/container.js';
-import { BookBuilder } from '../src/modules/books/index.js';
+import createDatabase from '../src/database/index.js';
+import { BookBuilder, InMemoryBookRepository, SequelizeBookRepository } from '../src/modules/books/index.js';
+
+/** @typedef {import('../src/modules/books/index.js').BookRepository} BookRepository */
+/**
+ * @typedef {object} Storage
+ * @property {() => Promise<BookRepository>} createEmptyRepository
+ * @property {() => Promise<void>} close
+ */
 
 const adultBook = new BookBuilder()
-  .withName('Dune').withAuthor('Frank Herbert').withGenre('Science fiction')
+  .withTitle('Dune').withAuthors([{ firstName: 'Frank', lastName: 'Herbert' }]).withGenres(['Science fiction'])
   .forAdults()
   .build();
 const childBook = new BookBuilder()
-  .withName('The Gruffalo').withAuthor('Julia Donaldson').withGenre('Picture book')
+  .withTitle('The Gruffalo').withAuthors([{ firstName: 'Julia', lastName: 'Donaldson' }])
+  .withGenres(['Picture book'])
   .forChildren(3)
   .build();
 
 /** Well-formed id that no book has. */
 const UNKNOWN_ID = '00000000-0000-4000-8000-000000000000';
 
-describe('Books API', () => {
+/** @returns {Promise<Storage>} */
+const openInMemoryStorage = async () => ({
+  createEmptyRepository: async () => new InMemoryBookRepository(),
+  close: async () => {},
+});
+
+/**
+ * Uses the server in TEST_DATABASE_URL (its library tables are emptied!) or, by
+ * default, an in-process PostgreSQL (PGlite), so no database has to be installed.
+ * @returns {Promise<Storage>}
+ */
+const openPostgresStorage = async () => {
+  let url = process.env.TEST_DATABASE_URL;
+  let stopServer = async () => {};
+  if (!url) {
+    const db = await PGlite.create();
+    const socketServer = new PGLiteSocketServer({ db, port: 0, host: '127.0.0.1' });
+    await socketServer.start();
+    url = `postgres://postgres:postgres@${socketServer.getServerConn()}/postgres`;
+    stopServer = async () => {
+      await socketServer.stop();
+      await db.close();
+    };
+  }
+  // PGlite accepts a single connection.
+  const sequelize = createDatabase(url, process.env.TEST_DATABASE_URL ? undefined : { max: 1 });
+  const repository = new SequelizeBookRepository(sequelize);
+  await sequelize.sync();
+  return {
+    createEmptyRepository: async () => {
+      await sequelize.truncate({ cascade: true });
+      return repository;
+    },
+    close: async () => {
+      await sequelize.close();
+      await stopServer();
+    },
+  };
+};
+
+/**
+ * The API must behave identically whichever storage is used.
+ * @param {string} storageName
+ * @param {() => Promise<Storage>} openStorage
+ */
+const describeBooksApi = (storageName, openStorage) => describe(`Books API (${storageName})`, () => {
+  /** @type {Storage} */
+  let storage;
   /** @type {import('node:http').Server | undefined} */
   let server;
   /** @type {string} */
@@ -37,17 +95,24 @@ describe('Books API', () => {
     const text = await res.text();
     return { status: res.status, headers: res.headers, body: text ? JSON.parse(text) : undefined };
   };
-  /** @param {import('../src/modules/books/book.types.js').BookData} book */
+  /** @param {Partial<import('../src/modules/books/book.types.js').BookData>} book */
   const createBook = async (book) => (await request('POST', '/api/v1/books', book)).body;
 
+  before(async () => {
+    storage = await openStorage();
+  });
   beforeEach(async () => {
     server?.close();
-    server = createApp(createContainer()).listen(0);
+    const bookRepository = await storage.createEmptyRepository();
+    server = createApp(createContainer({ bookRepository })).listen(0);
     await new Promise((resolve) => server.once('listening', resolve));
     const { port } = /** @type {import('node:net').AddressInfo} */ (server.address());
     baseUrl = `http://localhost:${port}`;
   });
-  after(() => server?.close());
+  after(async () => {
+    server?.close();
+    await storage?.close();
+  });
 
   describe('POST /api/v1/books', () => {
     it('creates an adult book', async () => {
@@ -74,16 +139,16 @@ describe('Books API', () => {
     });
 
     it('accepts a book without an author', async () => {
-      const { author, ...book } = adultBook;
+      const { authors, ...book } = adultBook;
       const res = await request('POST', '/api/v1/books', book);
       assert.equal(res.status, 201);
-      assert.equal('author' in res.body, false);
+      assert.deepEqual(res.body.authors, []);
     });
 
-    it('rejects an empty author when one is sent', async () => {
-      const res = await request('POST', '/api/v1/books', { ...adultBook, author: '  ' });
+    it('rejects an empty author name when one is sent', async () => {
+      const res = await request('POST', '/api/v1/books', { ...adultBook, authors: [{ lastName: '  ' }] });
       assert.equal(res.status, 400);
-      assert.deepEqual(res.body.error.details, ['"author" must be a non-empty string']);
+      assert.deepEqual(res.body.error.details, ['"authors[0].lastName" must be a non-empty string']);
     });
 
     it('rejects an out-of-range recommendedAge', async () => {
@@ -97,31 +162,31 @@ describe('Books API', () => {
     });
 
     it('reports every validation error at once', async () => {
-      const res = await request('POST', '/api/v1/books', { name: '', targetAudience: 'teen', foo: 1 });
+      const res = await request('POST', '/api/v1/books', { title: '', targetAudience: 'teen', foo: 1 });
       assert.equal(res.status, 400);
-      // unknown field, name, genre, targetAudience (author is optional)
+      // unknown field, title, genres, targetAudience (authors are optional)
       assert.equal(res.body.error.details.length, 4);
     });
 
-    it('defaults isInLibrary and isRead to false', async () => {
-      const { isInLibrary, isRead, ...withoutFlags } = adultBook;
+    it('defaults isInLibrary to false and readingStatus to wantToRead', async () => {
+      const { isInLibrary, readingStatus, ...withoutFlags } = adultBook;
       const res = await request('POST', '/api/v1/books', withoutFlags);
       assert.equal(res.status, 201);
       assert.equal(res.body.isInLibrary, false);
-      assert.equal(res.body.isRead, false);
+      assert.equal(res.body.readingStatus, 'wantToRead');
     });
 
-    it('accepts explicit isInLibrary / isRead', async () => {
-      const res = await request('POST', '/api/v1/books', { ...adultBook, isInLibrary: false, isRead: true });
+    it('accepts explicit isInLibrary / readingStatus', async () => {
+      const res = await request('POST', '/api/v1/books', { ...adultBook, isInLibrary: false, readingStatus: 'read' });
       assert.equal(res.status, 201);
       assert.equal(res.body.isInLibrary, false);
-      assert.equal(res.body.isRead, true);
+      assert.equal(res.body.readingStatus, 'read');
     });
 
-    it('rejects non-boolean isInLibrary / isRead', async () => {
-      const res = await request('POST', '/api/v1/books', { ...adultBook, isRead: 'true' });
+    it('rejects an unknown readingStatus', async () => {
+      const res = await request('POST', '/api/v1/books', { ...adultBook, readingStatus: 'finished' });
       assert.equal(res.status, 400);
-      assert.deepEqual(res.body.error.details, ['"isRead" must be a boolean']);
+      assert.deepEqual(res.body.error.details, ['"readingStatus" must be one of: read, reading, wantToRead']);
     });
 
     it('rejects malformed JSON', async () => {
@@ -141,31 +206,31 @@ describe('Books API', () => {
       assert.equal(res.body.length, 2);
     });
 
-    it('filters books by name via query parameter', async () => {
+    it('filters books by title via query parameter', async () => {
       const created = await createBook(adultBook);
       await createBook(childBook);
-      const res = await request('GET', '/api/v1/books?name=Dune');
+      const res = await request('GET', '/api/v1/books?title=Dune');
       assert.equal(res.status, 200);
       assert.deepEqual(res.body, [created]);
     });
 
-    it('matches the name case-insensitively and supports encoded names', async () => {
+    it('matches the title case-insensitively and supports encoded titles', async () => {
       const created = await createBook(childBook);
-      const res = await request('GET', `/api/v1/books?name=${encodeURIComponent('  the GRUFFALO ')}`);
+      const res = await request('GET', `/api/v1/books?title=${encodeURIComponent('  the GRUFFALO ')}`);
       assert.equal(res.status, 200);
       assert.deepEqual(res.body.map((/** @type {{ id: string }} */ b) => b.id), [created.id]);
     });
 
-    it('returns every book sharing the name', async () => {
+    it('returns every book sharing the title', async () => {
       await createBook(adultBook);
-      await createBook({ ...adultBook, author: 'Someone Else' });
-      const res = await request('GET', '/api/v1/books?name=dune');
+      await createBook({ ...adultBook, authors: [{ firstName: 'Someone', lastName: 'Else' }] });
+      const res = await request('GET', '/api/v1/books?title=dune');
       assert.equal(res.body.length, 2);
     });
 
-    it('returns an empty list for an unknown name', async () => {
+    it('returns an empty list for an unknown title', async () => {
       await createBook(adultBook);
-      const res = await request('GET', '/api/v1/books?name=Unknown');
+      const res = await request('GET', '/api/v1/books?title=Unknown');
       assert.equal(res.status, 200);
       assert.deepEqual(res.body, []);
     });
@@ -188,17 +253,17 @@ describe('Books API', () => {
 
     it('combines filters (all must match)', async () => {
       const dune = await createBook(adultBook);
-      await createBook({ ...adultBook, name: 'Children of Dune' });
-      await createBook({ ...adultBook, genre: 'Classic' });
-      const res = await request('GET', '/api/v1/books?author=Frank%20Herbert&genre=Science%20fiction&name=Dune');
+      await createBook({ ...adultBook, title: 'Children of Dune' });
+      await createBook({ ...adultBook, genres: ['Classic'] });
+      const res = await request('GET', '/api/v1/books?author=Frank%20Herbert&genre=Science%20fiction&title=Dune');
       assert.deepEqual(res.body, [dune]);
       assert.equal((await request('GET', '/api/v1/books?author=Frank%20Herbert')).body.length, 3);
     });
 
-    it('filters by isRead (unread books)', async () => {
+    it('filters by readingStatus', async () => {
       const unread = await createBook(adultBook);
-      await createBook({ ...childBook, isRead: true });
-      const res = await request('GET', '/api/v1/books?isRead=false');
+      await createBook({ ...childBook, readingStatus: 'read' });
+      const res = await request('GET', '/api/v1/books?readingStatus=wantToRead');
       assert.equal(res.status, 200);
       assert.deepEqual(res.body, [unread]);
     });
@@ -211,24 +276,24 @@ describe('Books API', () => {
     });
 
     it('combines boolean and text filters', async () => {
-      const target = await createBook({ ...adultBook, isInLibrary: true, isRead: false });
-      await createBook({ ...adultBook, isInLibrary: true, isRead: true });
-      await createBook({ ...childBook, isInLibrary: true, isRead: false });
-      const res = await request('GET', '/api/v1/books?isRead=false&isInLibrary=true&genre=science%20fiction');
+      const target = await createBook({ ...adultBook, isInLibrary: true, readingStatus: 'wantToRead' });
+      await createBook({ ...adultBook, isInLibrary: true, readingStatus: 'read' });
+      await createBook({ ...childBook, isInLibrary: true, readingStatus: 'wantToRead' });
+      const res = await request('GET', '/api/v1/books?readingStatus=wantToRead&isInLibrary=true&genre=science%20fiction');
       assert.deepEqual(res.body, [target]);
     });
 
-    it('rejects boolean filters other than "true" / "false"', async () => {
-      const res = await request('GET', '/api/v1/books?isRead=yes&isInLibrary=1');
+    it('rejects invalid readingStatus / isInLibrary filters', async () => {
+      const res = await request('GET', '/api/v1/books?readingStatus=yes&isInLibrary=1');
       assert.equal(res.status, 400);
       assert.deepEqual(res.body.error.details, [
-        'Query parameter "isRead" must be "true" or "false"',
+        'Query parameter "readingStatus" must be one of: read, reading, wantToRead',
         'Query parameter "isInLibrary" must be "true" or "false"',
       ]);
     });
 
     it('author filter skips books without an author', async () => {
-      const { author, ...anonymous } = adultBook;
+      const { authors, ...anonymous } = adultBook;
       await createBook(anonymous);
       const dune = await createBook(adultBook);
       assert.deepEqual((await request('GET', '/api/v1/books?author=frank%20herbert')).body, [dune]);
@@ -240,9 +305,9 @@ describe('Books API', () => {
       assert.equal(res.body.error.details.length, 2);
     });
 
-    it('rejects an empty or repeated name parameter', async () => {
-      assert.equal((await request('GET', '/api/v1/books?name=')).status, 400);
-      assert.equal((await request('GET', '/api/v1/books?name=a&name=b')).status, 400);
+    it('rejects an empty or repeated title parameter', async () => {
+      assert.equal((await request('GET', '/api/v1/books?title=')).status, 400);
+      assert.equal((await request('GET', '/api/v1/books?title=a&title=b')).status, 400);
     });
 
     it('does not expose GET by name path', async () => {
@@ -277,7 +342,7 @@ describe('Books API', () => {
 
   describe('client errors raised by Express', () => {
     it('returns 413 for an excessively large body', async () => {
-      const res = await request('POST', '/api/v1/books', { ...adultBook, name: 'x'.repeat(200 * 1024) });
+      const res = await request('POST', '/api/v1/books', { ...adultBook, title: 'x'.repeat(200 * 1024) });
       assert.equal(res.status, 413);
       assert.equal(typeof res.body.error.message, 'string');
     });
@@ -305,14 +370,14 @@ describe('Books API', () => {
   });
 
   describe('PUT /api/v1/books/:id', () => {
-    it('resets omitted isInLibrary / isRead to false and drops an omitted author', async () => {
-      const created = await createBook({ ...adultBook, isInLibrary: true, isRead: true });
-      const { isInLibrary, isRead, author, ...replacement } = adultBook;
+    it('resets omitted isInLibrary / readingStatus and drops omitted authors', async () => {
+      const created = await createBook({ ...adultBook, isInLibrary: true, readingStatus: 'read' });
+      const { isInLibrary, readingStatus, authors, ...replacement } = adultBook;
       const res = await request('PUT', `/api/v1/books/${created.id}`, replacement);
       assert.equal(res.status, 200);
       assert.equal(res.body.isInLibrary, false);
-      assert.equal(res.body.isRead, false);
-      assert.equal('author' in res.body, false);
+      assert.equal(res.body.readingStatus, 'wantToRead');
+      assert.deepEqual(res.body.authors, []);
     });
 
     it('replaces a book', async () => {
@@ -325,7 +390,7 @@ describe('Books API', () => {
 
     it('rejects an incomplete payload', async () => {
       const created = await createBook(adultBook);
-      const res = await request('PUT', `/api/v1/books/${created.id}`, { name: 'Only name' });
+      const res = await request('PUT', `/api/v1/books/${created.id}`, { title: 'Only title' });
       assert.equal(res.status, 400);
     });
 
@@ -338,19 +403,19 @@ describe('Books API', () => {
   describe('PATCH /api/v1/books/:id', () => {
     it('marks a book as read without touching other fields', async () => {
       const created = await createBook(adultBook);
-      const res = await request('PATCH', `/api/v1/books/${created.id}`, { isRead: true });
+      const res = await request('PATCH', `/api/v1/books/${created.id}`, { readingStatus: 'read' });
       assert.equal(res.status, 200);
-      assert.equal(res.body.isRead, true);
+      assert.equal(res.body.readingStatus, 'read');
       assert.equal(res.body.isInLibrary, false);
-      assert.equal(res.body.name, adultBook.name);
+      assert.equal(res.body.title, adultBook.title);
     });
 
     it('updates selected fields', async () => {
       const created = await createBook(adultBook);
-      const res = await request('PATCH', `/api/v1/books/${created.id}`, { genre: 'Classic' });
+      const res = await request('PATCH', `/api/v1/books/${created.id}`, { genres: ['Classic'] });
       assert.equal(res.status, 200);
-      assert.equal(res.body.genre, 'Classic');
-      assert.equal(res.body.name, adultBook.name);
+      assert.deepEqual(res.body.genres, ['Classic']);
+      assert.equal(res.body.title, adultBook.title);
     });
 
     it('drops recommendedAge when audience changes away from child', async () => {
@@ -368,54 +433,54 @@ describe('Books API', () => {
     });
   });
 
-  describe('DELETE /api/v1/books?name=', () => {
-    it('deletes a book by name via query parameter', async () => {
+  describe('DELETE /api/v1/books?title=', () => {
+    it('deletes a book by title via query parameter', async () => {
       await createBook(adultBook);
       await createBook(childBook);
-      assert.equal((await request('DELETE', '/api/v1/books?name=Dune')).status, 204);
+      assert.equal((await request('DELETE', '/api/v1/books?title=Dune')).status, 204);
       const remaining = (await request('GET', '/api/v1/books')).body;
-      assert.deepEqual(remaining.map((/** @type {{ name: string }} */ b) => b.name), ['The Gruffalo']);
+      assert.deepEqual(remaining.map((/** @type {{ title: string }} */ b) => b.title), ['The Gruffalo']);
     });
 
-    it('matches the name case-insensitively and supports encoded names', async () => {
+    it('matches the title case-insensitively and supports encoded titles', async () => {
       await createBook(childBook);
-      const res = await request('DELETE', `/api/v1/books?name=${encodeURIComponent('  tHe gRuFfAlO ')}`);
+      const res = await request('DELETE', `/api/v1/books?title=${encodeURIComponent('  tHe gRuFfAlO ')}`);
       assert.equal(res.status, 204);
       assert.deepEqual((await request('GET', '/api/v1/books')).body, []);
     });
 
-    it('deletes every book sharing the name, as GET with the same query lists', async () => {
+    it('deletes every book sharing the title, as GET with the same query lists', async () => {
       await createBook(adultBook);
-      await createBook({ ...adultBook, author: 'Someone Else' });
+      await createBook({ ...adultBook, authors: [{ firstName: 'Someone', lastName: 'Else' }] });
       await createBook(childBook);
-      assert.equal((await request('GET', '/api/v1/books?name=dune')).body.length, 2);
-      assert.equal((await request('DELETE', '/api/v1/books?name=dune')).status, 204);
+      assert.equal((await request('GET', '/api/v1/books?title=dune')).body.length, 2);
+      assert.equal((await request('DELETE', '/api/v1/books?title=dune')).status, 204);
       assert.equal((await request('GET', '/api/v1/books')).body.length, 1);
     });
 
-    it('returns 404 for an unknown name', async () => {
+    it('returns 404 for an unknown title', async () => {
       await createBook(adultBook);
-      assert.equal((await request('DELETE', '/api/v1/books?name=Unknown')).status, 404);
+      assert.equal((await request('DELETE', '/api/v1/books?title=Unknown')).status, 404);
       assert.equal((await request('GET', '/api/v1/books')).body.length, 1);
     });
 
-    it('requires the name parameter, so it never deletes every book', async () => {
+    it('requires the title parameter, so it never deletes every book', async () => {
       await createBook(adultBook);
       const res = await request('DELETE', '/api/v1/books');
       assert.equal(res.status, 400);
-      assert.deepEqual(res.body.error.details, ['Query parameter "name" is required']);
+      assert.deepEqual(res.body.error.details, ['Query parameter "title" is required']);
       assert.equal((await request('GET', '/api/v1/books')).body.length, 1);
     });
 
-    it('rejects an empty or repeated name parameter', async () => {
-      assert.equal((await request('DELETE', '/api/v1/books?name=')).status, 400);
-      assert.equal((await request('DELETE', '/api/v1/books?name=a&name=b')).status, 400);
+    it('rejects an empty or repeated title parameter', async () => {
+      assert.equal((await request('DELETE', '/api/v1/books?title=')).status, 400);
+      assert.equal((await request('DELETE', '/api/v1/books?title=a&title=b')).status, 400);
     });
 
     it('rejects unknown parameters without deleting anything', async () => {
       await createBook(adultBook);
-      await createBook({ ...adultBook, author: 'Someone Else' });
-      const res = await request('DELETE', '/api/v1/books?name=Dune&autor=Frank%20Herbert');
+      await createBook({ ...adultBook, authors: [{ firstName: 'Someone', lastName: 'Else' }] });
+      const res = await request('DELETE', '/api/v1/books?title=Dune&autor=Frank%20Herbert');
       assert.equal(res.status, 400);
       assert.deepEqual(res.body.error.details, ['Unknown query parameter(s): autor']);
       assert.equal((await request('GET', '/api/v1/books')).body.length, 2);
@@ -423,17 +488,17 @@ describe('Books API', () => {
 
     it('narrows the deletion with author / genre, matching GET with the same query', async () => {
       await createBook(adultBook);
-      const other = await createBook({ ...adultBook, author: 'Someone Else' });
-      const query = '?name=Dune&author=Frank%20Herbert';
+      const other = await createBook({ ...adultBook, authors: [{ firstName: 'Someone', lastName: 'Else' }] });
+      const query = '?title=Dune&author=Frank%20Herbert';
       assert.equal((await request('GET', `/api/v1/books${query}`)).body.length, 1);
       assert.equal((await request('DELETE', `/api/v1/books${query}`)).status, 204);
       assert.deepEqual((await request('GET', '/api/v1/books')).body, [other]);
     });
 
-    it('narrows the deletion with isRead, matching GET with the same query', async () => {
-      await createBook({ ...adultBook, isRead: true });
+    it('narrows the deletion with readingStatus, matching GET with the same query', async () => {
+      await createBook({ ...adultBook, readingStatus: 'read' });
       const unread = await createBook(adultBook);
-      assert.equal((await request('DELETE', '/api/v1/books?name=Dune&isRead=true')).status, 204);
+      assert.equal((await request('DELETE', '/api/v1/books?title=Dune&readingStatus=read')).status, 204);
       assert.deepEqual((await request('GET', '/api/v1/books')).body, [unread]);
     });
 
@@ -445,11 +510,11 @@ describe('Books API', () => {
   });
 
   describe('DELETE /api/v1/books/:id', () => {
-    it('deletes only the book with that id, even when names repeat', async () => {
+    it('deletes only the book with that id, even when titles repeat', async () => {
       const first = await createBook(adultBook);
-      const second = await createBook({ ...adultBook, author: 'Someone Else' });
+      const second = await createBook({ ...adultBook, authors: [{ firstName: 'Someone', lastName: 'Else' }] });
       assert.equal((await request('DELETE', `/api/v1/books/${first.id}`)).status, 204);
-      assert.deepEqual((await request('GET', '/api/v1/books?name=Dune')).body, [second]);
+      assert.deepEqual((await request('GET', '/api/v1/books?title=Dune')).body, [second]);
     });
 
     it('returns 404 for an unknown id', async () => {
@@ -463,7 +528,98 @@ describe('Books API', () => {
     });
   });
 
+  describe('several authors and genres', () => {
+    const goodOmens = {
+      ...adultBook,
+      title: 'Good Omens',
+      authors: [{ firstName: 'Terry', lastName: 'Pratchett' }, { firstName: 'Neil', lastName: 'Gaiman' }],
+      genres: ['Fantasy', 'Comedy'],
+    };
+
+    it('stores all of them, returned in alphabetical order', async () => {
+      const created = await createBook(goodOmens);
+      assert.deepEqual(created.authors, goodOmens.authors.toReversed());
+      assert.deepEqual(created.genres, ['Comedy', 'Fantasy']);
+      assert.deepEqual((await request('GET', `/api/v1/books/${created.id}`)).body, created);
+    });
+
+    it('finds a book by any author and genre, still listing all of them', async () => {
+      const created = await createBook(goodOmens);
+      await createBook(adultBook);
+      for (const query of ['author=neil%20gaiman', 'author=Terry%20Pratchett', 'genre=comedy', 'author=Neil%20Gaiman&genre=Fantasy']) {
+        assert.deepEqual((await request('GET', `/api/v1/books?${query}`)).body, [created]);
+      }
+    });
+
+    it('shares authors and genres between books, keeping them when one book goes', async () => {
+      const first = await createBook(goodOmens);
+      const second = await createBook({ ...goodOmens, title: 'Another' });
+      assert.equal((await request('DELETE', '/api/v1/books?title=Good%20Omens&author=Neil%20Gaiman')).status, 204);
+      assert.equal((await request('GET', `/api/v1/books/${first.id}`)).status, 404);
+      assert.deepEqual((await request('GET', '/api/v1/books')).body, [second]);
+    });
+
+    it('PATCH replaces the lists it is given and keeps the others', async () => {
+      const created = await createBook(goodOmens);
+      const res = await request('PATCH', `/api/v1/books/${created.id}`, { authors: [{ lastName: 'Homer' }] });
+      assert.deepEqual(res.body.authors, [{ lastName: 'Homer' }]);
+      assert.deepEqual(res.body.genres, created.genres);
+      assert.deepEqual((await request('GET', '/api/v1/books?author=homer')).body, [res.body]);
+    });
+
+    it('creates books sharing new authors concurrently', async () => {
+      const titles = Array.from({ length: 10 }, (_, i) => `Volume ${i}`);
+      const statuses = await Promise.all(titles.map(async (title, i) => (await request('POST', '/api/v1/books', {
+        ...goodOmens, title, authors: i % 2 ? goodOmens.authors : goodOmens.authors.toReversed(),
+      })).status));
+      assert.deepEqual(new Set(statuses), new Set([201]));
+      assert.equal((await request('GET', '/api/v1/books?author=Neil%20Gaiman')).body.length, 10);
+    });
+
+    /** @type {Array<[string, object, string]>} */
+    const invalid = [
+      ['a missing last name', { authors: [{ firstName: 'Neil' }] }, '"authors[0].lastName" must be a non-empty string'],
+      ['an author given as text', { authors: ['Neil'] }, '"authors[0]" must be an object with "lastName" and optional "firstName"'],
+      ['an unknown author field', { authors: [{ lastName: 'A', age: 1 }] }, 'Unknown field(s) in "authors[0]": age'],
+      ['duplicate authors', { authors: [{ lastName: 'A' }, { lastName: ' a ' }] }, '"authors" must not contain duplicates'],
+      ['duplicate genres', { genres: ['Epic', 'epic'] }, '"genres" must not contain duplicates'],
+      ['an empty genre list', { genres: [] }, '"genres" must be an array of 1 to 20 items'],
+      ['too many authors', { authors: Array.from({ length: 21 }, (_, i) => ({ lastName: `A${i}` })) }, '"authors" must be an array of 0 to 20 items'],
+    ];
+    for (const [name, fields, message] of invalid) {
+      it(`rejects ${name}`, async () => {
+        const res = await request('POST', '/api/v1/books', { ...adultBook, ...fields });
+        assert.equal(res.status, 400);
+        assert.deepEqual(res.body.error.details, [message]);
+      });
+    }
+  });
+
+  it('matches Cyrillic text case-insensitively', async () => {
+    const book = await createBook({ ...adultBook, title: 'Кобзар' });
+    const query = `?title=${encodeURIComponent('КОБЗАР')}`;
+    assert.deepEqual((await request('GET', `/api/v1/books${query}`)).body, [book]);
+  });
+
+  it('treats quotes and SQL wildcards in filters as plain text', async () => {
+    const book = await createBook({ ...adultBook, title: "O'Brien 100%_\\" });
+    await createBook(childBook);
+    const find = async (/** @type {string} */ title) => (
+      await request('GET', `/api/v1/books?title=${encodeURIComponent(title)}`)).body;
+    assert.deepEqual(await find(book.title), [book]);
+    assert.deepEqual(await find('%'), []);
+    assert.deepEqual(await find("' OR '1'='1"), []);
+  });
+
+  it('rejects null characters', async () => {
+    assert.equal((await request('POST', '/api/v1/books', { ...adultBook, title: 'a\0b' })).status, 400);
+    assert.equal((await request('GET', '/api/v1/books?title=a%00b')).status, 400);
+  });
+
   it('returns 404 for unknown routes', async () => {
     assert.equal((await request('GET', '/api/v1/unknown')).status, 404);
   });
 });
+
+describeBooksApi('in-memory', openInMemoryStorage);
+describeBooksApi('PostgreSQL', openPostgresStorage);

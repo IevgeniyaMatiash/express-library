@@ -1,4 +1,5 @@
 import { TargetAudience } from '../../constants/targetAudience.js';
+import { ReadingStatus } from '../../constants/readingStatus.js';
 import { ValidationError } from '../../errors/index.js';
 import { validateBook, isPlainObject } from './book.validator.js';
 
@@ -7,13 +8,14 @@ import { validateBook, isPlainObject } from './book.validator.js';
 
 /** @type {ReadonlyArray<keyof BookData>} */
 const BOOK_FIELDS = Object.freeze([
-  'name', 'author', 'genre', 'targetAudience', 'recommendedAge', 'isInLibrary', 'isRead',
+  'title', 'authors', 'genres', 'readingStatus', 'targetAudience', 'recommendedAge', 'isInLibrary',
 ]);
 
-/** Values used for flags the client did not set (on create and on PUT). */
+/** Values used for optional fields the client did not set (on create and on PUT). */
 const BOOK_DEFAULTS = Object.freeze({
+  authors: Object.freeze([]),
+  readingStatus: ReadingStatus.WANT_TO_READ,
   isInLibrary: false,
-  isRead: false,
 });
 
 /**
@@ -22,9 +24,9 @@ const BOOK_DEFAULTS = Object.freeze({
  *
  * @example
  * const book = new BookBuilder()
- *   .withName('Matilda')
- *   .withAuthor('Roald Dahl')
- *   .withGenre('Fantasy')
+ *   .withTitle('Matilda')
+ *   .withAuthors([{ firstName: 'Roald', lastName: 'Dahl' }])
+ *   .withGenres(['Fantasy'])
  *   .forChildren(8)
  *   .build();
  */
@@ -50,21 +52,27 @@ class BookBuilder {
     return builder;
   }
 
-  /** @param {string} name @returns {this} */
-  withName(name) {
-    this.#data.name = name;
+  /** @param {string} title @returns {this} */
+  withTitle(title) {
+    this.#data.title = title;
     return this;
   }
 
-  /** @param {string} author @returns {this} */
-  withAuthor(author) {
-    this.#data.author = author;
+  /** @param {import('./book.types.js').BookAuthor[]} authors @returns {this} */
+  withAuthors(authors) {
+    this.#data.authors = authors;
     return this;
   }
 
-  /** @param {string} genre @returns {this} */
-  withGenre(genre) {
-    this.#data.genre = genre;
+  /** @param {string[]} genres @returns {this} */
+  withGenres(genres) {
+    this.#data.genres = genres;
+    return this;
+  }
+
+  /** @param {import('./book.types.js').ReadingStatusValue} readingStatus @returns {this} */
+  withReadingStatus(readingStatus) {
+    this.#data.readingStatus = readingStatus;
     return this;
   }
 
@@ -90,12 +98,6 @@ class BookBuilder {
   /** @param {boolean} isInLibrary @returns {this} */
   withIsInLibrary(isInLibrary) {
     this.#data.isInLibrary = isInLibrary;
-    return this;
-  }
-
-  /** @param {boolean} isRead @returns {this} */
-  withIsRead(isRead) {
-    this.#data.isRead = isRead;
     return this;
   }
 

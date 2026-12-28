@@ -8,35 +8,28 @@ import BookRepository from './BookRepository.js';
 const UUID_PATTERN = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
 /**
- * @param {string} value
- * @returns {string}
+ * @param {string} actual
+ * @param {string} expected
+ * @returns {boolean} case-insensitive, ignoring surrounding whitespace
  */
-const normalize = (value) => value.trim().toLowerCase();
-
-/**
- * @param {unknown} actual - the book's value
- * @param {string | boolean} expected - the filter's value
- * @returns {boolean} text compares case-insensitively; anything else strictly
- */
-const valueMatches = (actual, expected) => (typeof expected === 'string'
-  ? typeof actual === 'string' && normalize(actual) === normalize(expected)
-  : actual === expected);
+const sameText = (actual, expected) => actual.trim().toLowerCase() === expected.trim().toLowerCase();
 
 /**
  * Builds a predicate for a filter: every given field must match.
  * @param {BookFilter} filter
  * @returns {(book: Book) => boolean}
  */
-const matchesFilter = (filter) => {
-  /** @type {Array<[keyof BookFilter, string | boolean]>} */
-  const criteria = Object.entries(filter)
-    .filter(([, value]) => value !== undefined)
-    .map(([field, value]) => [/** @type {keyof BookFilter} */ (field), value]);
-  return (book) => criteria.every(([field, expected]) => valueMatches(book[field], expected));
-};
+const matchesFilter = ({ title, author, genre, readingStatus, isInLibrary }) => (book) => (
+  (title === undefined || sameText(book.title, title))
+  && (author === undefined
+    || book.authors.some(({ firstName = '', lastName }) => sameText(`${firstName} ${lastName}`, author)))
+  && (genre === undefined || book.genres.some((name) => sameText(name, genre)))
+  && (readingStatus === undefined || book.readingStatus === readingStatus)
+  && (isInLibrary === undefined || book.isInLibrary === isInLibrary)
+);
 
 /**
- * Temporary storage until a database is introduced. Returns copies so callers
+ * Non-persistent storage, used by tests. Returns copies so callers
  * can never mutate stored state by reference.
  *
  * @extends BookRepository

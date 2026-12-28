@@ -1,5 +1,5 @@
 import {
-  BookService, BookController, InMemoryBookRepository,
+  BookService, BookController, SequelizeBookRepository,
 } from './modules/books/index.js';
 
 /** @typedef {import('./modules/books/repositories/BookRepository.js').default} BookRepository */
@@ -13,12 +13,15 @@ import {
 
 /**
  * Composition root: the only place that knows which concrete implementations
- * are used. Swap InMemoryBookRepository for a MongoBookRepository here later.
+ * are used. Pass bookRepository to use another storage (e.g. in tests).
  *
- * @param {{ bookRepository?: BookRepository }} [overrides]
+ * @param {{ sequelize: import('sequelize').Sequelize } | { bookRepository: BookRepository }} deps
  * @returns {Container}
  */
-function createContainer({ bookRepository = new InMemoryBookRepository() } = {}) {
+function createContainer(deps) {
+  const bookRepository = 'bookRepository' in deps
+    ? deps.bookRepository
+    : new SequelizeBookRepository(deps.sequelize);
   const bookService = new BookService({ bookRepository });
   const bookController = new BookController({ bookService });
 

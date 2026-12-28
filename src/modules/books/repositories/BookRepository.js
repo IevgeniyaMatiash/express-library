@@ -4,7 +4,7 @@
 
 /**
  * Persistence contract for books. Concrete implementations (in-memory,
- * MongoDB, ...) must override every method. The service layer depends only
+ * PostgreSQL, ...) must override every method. The service layer depends only
  * on this contract, never on a concrete storage (Dependency Inversion).
  *
  * @abstract

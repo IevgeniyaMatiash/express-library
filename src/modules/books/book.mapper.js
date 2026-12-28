@@ -2,8 +2,14 @@
 /** @typedef {import('./book.types.js').BookResponse} BookResponse */
 
 /**
+ * @param {import('./book.types.js').BookAuthor} author
+ * @returns {string}
+ */
+const sortKey = ({ firstName = '', lastName }) => `${lastName} ${firstName}`;
+
+/**
  * Maps a stored book to its public API representation, so storage details
- * (e.g. MongoDB's _id / __v later) never leak into responses.
+ * never leak into responses. Authors and genres are sorted: their links have no order.
  *
  * @param {Book} book
  * @returns {BookResponse}
@@ -11,13 +17,13 @@
 function toBookResponse(book) {
   return {
     id: book.id,
-    name: book.name,
-    ...(book.author !== undefined && { author: book.author }),
-    genre: book.genre,
+    title: book.title,
+    authors: book.authors.toSorted((a, b) => sortKey(a).localeCompare(sortKey(b))),
+    genres: book.genres.toSorted((a, b) => a.localeCompare(b)),
+    readingStatus: book.readingStatus,
     targetAudience: book.targetAudience,
     ...(book.recommendedAge !== undefined && { recommendedAge: book.recommendedAge }),
     isInLibrary: book.isInLibrary,
-    isRead: book.isRead,
     createdAt: book.createdAt,
     updatedAt: book.updatedAt,
   };
