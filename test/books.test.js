@@ -148,7 +148,7 @@ const describeBooksApi = (storageName, openStorage) => describe(`Books API (${st
     it('rejects an empty author name when one is sent', async () => {
       const res = await request('POST', '/api/v1/books', { ...adultBook, authors: [{ lastName: '  ' }] });
       assert.equal(res.status, 400);
-      assert.deepEqual(res.body.error.details, ['"authors[0].lastName" must be a non-empty string']);
+      assert.deepEqual(res.body.errors, ['"authors[0].lastName" must be a non-empty string']);
     });
 
     it('rejects an out-of-range recommendedAge', async () => {
@@ -165,7 +165,7 @@ const describeBooksApi = (storageName, openStorage) => describe(`Books API (${st
       const res = await request('POST', '/api/v1/books', { title: '', targetAudience: 'teen', foo: 1 });
       assert.equal(res.status, 400);
       // unknown field, title, genres, targetAudience (authors are optional)
-      assert.equal(res.body.error.details.length, 4);
+      assert.equal(res.body.errors.length, 4);
     });
 
     it('defaults isInLibrary to false and readingStatus to wantToRead', async () => {
@@ -186,7 +186,7 @@ const describeBooksApi = (storageName, openStorage) => describe(`Books API (${st
     it('rejects an unknown readingStatus', async () => {
       const res = await request('POST', '/api/v1/books', { ...adultBook, readingStatus: 'finished' });
       assert.equal(res.status, 400);
-      assert.deepEqual(res.body.error.details, ['"readingStatus" must be one of: read, reading, wantToRead']);
+      assert.deepEqual(res.body.errors, ['"readingStatus" must be one of: read, reading, wantToRead']);
     });
 
     it('rejects malformed JSON', async () => {
@@ -286,7 +286,7 @@ const describeBooksApi = (storageName, openStorage) => describe(`Books API (${st
     it('rejects invalid readingStatus / isInLibrary filters', async () => {
       const res = await request('GET', '/api/v1/books?readingStatus=yes&isInLibrary=1');
       assert.equal(res.status, 400);
-      assert.deepEqual(res.body.error.details, [
+      assert.deepEqual(res.body.errors, [
         'Query parameter "readingStatus" must be one of: read, reading, wantToRead',
         'Query parameter "isInLibrary" must be "true" or "false"',
       ]);
@@ -302,7 +302,7 @@ const describeBooksApi = (storageName, openStorage) => describe(`Books API (${st
     it('rejects empty genre / author parameters, reporting each', async () => {
       const res = await request('GET', '/api/v1/books?genre=&author=');
       assert.equal(res.status, 400);
-      assert.equal(res.body.error.details.length, 2);
+      assert.equal(res.body.errors.length, 2);
     });
 
     it('rejects an empty or repeated title parameter', async () => {
@@ -335,7 +335,7 @@ const describeBooksApi = (storageName, openStorage) => describe(`Books API (${st
         const body = method === 'PUT' || method === 'PATCH' ? adultBook : undefined;
         const res = await request(method, '/api/v1/books/nope', body);
         assert.equal(res.status, 400);
-        assert.deepEqual(res.body.error.details, ['"id" has an invalid format']);
+        assert.deepEqual(res.body.errors, ['"id" has an invalid format']);
       });
     }
   });
@@ -344,7 +344,7 @@ const describeBooksApi = (storageName, openStorage) => describe(`Books API (${st
     it('returns 413 for an excessively large body', async () => {
       const res = await request('POST', '/api/v1/books', { ...adultBook, title: 'x'.repeat(200 * 1024) });
       assert.equal(res.status, 413);
-      assert.equal(typeof res.body.error.message, 'string');
+      assert.equal(typeof res.body.detail, 'string');
     });
 
     /** @type {Array<[string, Record<string, string>]>} */
@@ -358,14 +358,14 @@ const describeBooksApi = (storageName, openStorage) => describe(`Books API (${st
           method: 'POST', headers, body: JSON.stringify(adultBook),
         });
         assert.equal(res.status, 415);
-        assert.equal(typeof (/** @type {any} */ (await res.json())).error.message, 'string');
+        assert.equal(typeof (/** @type {any} */ (await res.json())).detail, 'string');
       });
     }
 
     it('returns 400 for a malformed URL', async () => {
       const res = await request('GET', '/api/v1/books/%E0%A4%A');
       assert.equal(res.status, 400);
-      assert.equal(res.body.error.message, 'Malformed URL');
+      assert.equal(res.body.detail, 'Malformed URL');
     });
   });
 
@@ -468,7 +468,7 @@ const describeBooksApi = (storageName, openStorage) => describe(`Books API (${st
       await createBook(adultBook);
       const res = await request('DELETE', '/api/v1/books');
       assert.equal(res.status, 400);
-      assert.deepEqual(res.body.error.details, ['Query parameter "title" is required']);
+      assert.deepEqual(res.body.errors, ['Query parameter "title" is required']);
       assert.equal((await request('GET', '/api/v1/books')).body.length, 1);
     });
 
@@ -482,7 +482,7 @@ const describeBooksApi = (storageName, openStorage) => describe(`Books API (${st
       await createBook({ ...adultBook, authors: [{ firstName: 'Someone', lastName: 'Else' }] });
       const res = await request('DELETE', '/api/v1/books?title=Dune&autor=Frank%20Herbert');
       assert.equal(res.status, 400);
-      assert.deepEqual(res.body.error.details, ['Unknown query parameter(s): autor']);
+      assert.deepEqual(res.body.errors, ['Unknown query parameter(s): autor']);
       assert.equal((await request('GET', '/api/v1/books')).body.length, 2);
     });
 
@@ -590,7 +590,7 @@ const describeBooksApi = (storageName, openStorage) => describe(`Books API (${st
       it(`rejects ${name}`, async () => {
         const res = await request('POST', '/api/v1/books', { ...adultBook, ...fields });
         assert.equal(res.status, 400);
-        assert.deepEqual(res.body.error.details, [message]);
+        assert.deepEqual(res.body.errors, [message]);
       });
     }
   });
@@ -614,6 +614,34 @@ const describeBooksApi = (storageName, openStorage) => describe(`Books API (${st
   it('rejects null characters', async () => {
     assert.equal((await request('POST', '/api/v1/books', { ...adultBook, title: 'a\0b' })).status, 400);
     assert.equal((await request('GET', '/api/v1/books?title=a%00b')).status, 400);
+  });
+
+  describe('error format (RFC 9457 problem details)', () => {
+    it('describes an error with type, title, status and detail', async () => {
+      const res = await request('GET', `/api/v1/books/${UNKNOWN_ID}`);
+      assert.match(res.headers.get('content-type') ?? '', /^application\/problem\+json/);
+      assert.deepEqual(res.body, {
+        type: 'about:blank', title: 'Not Found', status: 404, detail: `Book with id "${UNKNOWN_ID}" not found`,
+      });
+    });
+
+    it('lists every validation message in errors', async () => {
+      const res = await request('GET', '/api/v1/books?title=');
+      assert.match(res.headers.get('content-type') ?? '', /^application\/problem\+json/);
+      assert.deepEqual(res.body, {
+        type: 'about:blank',
+        title: 'Bad Request',
+        status: 400,
+        detail: 'Validation failed',
+        errors: ['Query parameter "title" must be a single non-empty string'],
+      });
+    });
+
+    it('covers errors raised by Express', async () => {
+      const res = await request('GET', '/api/v1/books/%E0%A4%A');
+      assert.match(res.headers.get('content-type') ?? '', /^application\/problem\+json/);
+      assert.deepEqual(res.body, { type: 'about:blank', title: 'Bad Request', status: 400, detail: 'Malformed URL' });
+    });
   });
 
   it('returns 404 for unknown routes', async () => {

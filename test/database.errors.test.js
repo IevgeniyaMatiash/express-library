@@ -10,6 +10,13 @@ import translateErrors from '../src/database/translateErrors.js';
 
 const book = { title: 'Dune', genres: ['Science fiction'], targetAudience: 'adult' };
 
+/**
+ * @param {number} status
+ * @param {string} title
+ * @param {string} detail
+ */
+const problem = (status, title, detail) => ({ type: 'about:blank', title, status, detail });
+
 describe('Database errors', () => {
   /** @type {PGlite} */
   let db;
@@ -56,12 +63,12 @@ describe('Database errors', () => {
   it('returns 409 for a unique constraint violation', async () => {
     await sequelize.query('CREATE UNIQUE INDEX unique_title ON books (title)');
     assert.equal((await post()).status, 201);
-    assert.deepEqual(await post(), { status: 409, body: { error: { message: 'Conflict with existing data' } } });
+    assert.deepEqual(await post(), { status: 409, body: problem(409, 'Conflict', 'Conflict with existing data') });
   });
 
   it('returns 422 for values the database rejects, rolling everything back', async () => {
     await sequelize.query("ALTER TABLE genres ADD CHECK (name <> 'Science fiction')");
-    assert.deepEqual(await post(), { status: 422, body: { error: { message: 'Data rejected by the database' } } });
+    assert.deepEqual(await post(), { status: 422, body: problem(422, 'Unprocessable Entity', 'Data rejected by the database') });
     assert.equal(await countRows('books'), 0);
   });
 
@@ -69,7 +76,7 @@ describe('Database errors', () => {
     await sequelize.query('DROP TABLE book_genres');
     const res = await fetch(booksUrl);
     assert.equal(res.status, 500);
-    assert.deepEqual(await res.json(), { error: { message: 'Internal server error' } });
+    assert.deepEqual(await res.json(), problem(500, 'Internal Server Error', 'An unexpected error occurred'));
   });
 
   it('returns 503 and logs the cause when the database is unreachable', async () => {
@@ -82,7 +89,7 @@ describe('Database errors', () => {
     offlineServer.close();
     await offline.close();
     assert.equal(res.status, 503);
-    assert.deepEqual(await res.json(), { error: { message: 'Service temporarily unavailable' } });
+    assert.deepEqual(await res.json(), problem(503, 'Service Unavailable', 'Service temporarily unavailable'));
     assert.ok(log.mock.calls[0].arguments[0].cause);
   });
 

@@ -108,7 +108,18 @@ unknown query parameters, it rejects them with 400, so a mistyped filter never d
 | `recommendedAge` | integer | optional, 0–18; allowed only for `child` books      |
 | `isInLibrary`    | boolean | always present; `false` if not sent                 |
 
-Errors use `{ "error": { "message": "...", "details": ["..."] } }`.
+Errors are `application/problem+json` ([RFC 9457](https://www.rfc-editor.org/rfc/rfc9457)).
+`errors` is present only when validation fails:
+
+```json
+{
+  "type": "about:blank",
+  "title": "Bad Request",
+  "status": 400,
+  "detail": "Validation failed",
+  "errors": ["\"title\" must be a non-empty string"]
+}
+```
 
 | Status | When                                                                          |
 |--------|-------------------------------------------------------------------------------|

@@ -27,6 +27,25 @@ function clientErrorMessage(err) {
 }
 
 /**
+ * Sends an error as problem details (RFC 9457). "about:blank" means the problem
+ * has no type of its own, so the title is simply the name of the HTTP status.
+ *
+ * @param {import('express').Response} res
+ * @param {number} status
+ * @param {string} detail
+ * @param {string[]} [errors] - individual validation messages
+ */
+function sendProblem(res, status, detail, errors = undefined) {
+  res.status(status).type('application/problem+json').json({
+    type: 'about:blank',
+    title: STATUS_CODES[status] ?? 'Unknown Error',
+    status,
+    detail,
+    ...(errors && { errors }),
+  });
+}
+
+/**
  * Central error handler. Express recognises error handlers by their 4-argument signature.
  * @type {import('express').ErrorRequestHandler}
  */
@@ -35,17 +54,15 @@ function errorHandler(err, req, res, _next) {
     if (err.statusCode >= 500) {
       console.error(err);
     }
-    return res.status(err.statusCode).json({
-      error: { message: err.message, ...(err.details && { details: err.details }) },
-    });
+    return sendProblem(res, err.statusCode, err.message, err.details);
   }
 
   if (isHttpClientError(err)) {
-    return res.status(err.status).json({ error: { message: clientErrorMessage(err) } });
+    return sendProblem(res, err.status, clientErrorMessage(err));
   }
 
   console.error(err);
-  return res.status(500).json({ error: { message: 'Internal server error' } });
+  return sendProblem(res, 500, 'An unexpected error occurred');
 }
 
 export default errorHandler;
